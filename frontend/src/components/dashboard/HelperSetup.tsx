@@ -54,7 +54,15 @@ export function HelperSteps({ state }: { state: HelperState | null }) {
         </ol>
       )}
       <p className="helper-need">Needs Node.js 18 or newer (<a href="https://nodejs.org/" target="_blank" rel="noreferrer">nodejs.org</a>). Next time, just start it again the same way.</p>
-      <div className={`helper-status ${state?.running ? 'on' : 'off'}`} role="status"><i aria-hidden="true" />{!state ? 'Looking for the helper…' : state.running ? `Connected · helper ${state.version || ''}` : 'Waiting for the helper to start…'}</div>
+      {state?.blocked ? (
+        <div className="helper-blocked" role="alert">
+          <strong>Your browser is blocking Forge from reaching your computer.</strong>
+          <span>Click the icon at the left of the address bar, open <b>Site settings</b>, set <b>Local network access</b> to <b>Allow</b>, then reload this page.</span>
+        </div>
+      ) : (
+        <div className={`helper-status ${state?.running ? 'on' : 'off'}`} role="status"><i aria-hidden="true" />{!state ? 'Looking for the helper…' : state.running ? `Connected · helper ${state.version || ''}` : 'Waiting for the helper to start…'}</div>
+      )}
+      {!state?.running && !state?.blocked && <p className="helper-need">If your browser asks to let this site connect to devices on your network, choose <b>Allow</b>: that is how Forge reaches the helper.</p>}
     </div>
   )
 }

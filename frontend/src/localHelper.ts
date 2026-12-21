@@ -4,7 +4,8 @@
 
 export const HELPER_URL = 'http://127.0.0.1:47823'
 
-export type HelperState = { running: boolean; version?: string }
+/** blocked: the browser refuses this site access to the user's computer (Chrome's "Local network access" set to Block). */
+export type HelperState = { running: boolean; version?: string; blocked?: boolean }
 export type HelperOS = 'windows' | 'mac' | 'linux'
 
 let cached: { at: number; state: HelperState } | null = null
@@ -18,8 +19,20 @@ export async function checkHelper(force = false): Promise<HelperState> {
     const data = await response.json() as { app?: string; version?: string }
     if (data.app === 'forge-agent') state = { running: true, version: data.version }
   } catch { /* not running */ }
+  if (!state.running) state.blocked = await accessBlocked()
   cached = { at: Date.now(), state }
   return state
+}
+
+/** Chrome asks before a website may reach programs on the user's computer; after Block it never asks again. */
+async function accessBlocked(): Promise<boolean> {
+  for (const name of ['local-network-access', 'loopback-network']) {
+    try {
+      const status = await navigator.permissions.query({ name: name as PermissionName })
+      return status.state === 'denied'
+    } catch { /* this browser does not know the permission */ }
+  }
+  return false
 }
 
 export const helperReady = async () => (await checkHelper()).running

@@ -866,3 +866,7 @@
 .workspace-app .written-code-toggle{display:inline-flex;align-items:center;gap:3px;border:0;background:transparent;color:var(--text-muted);font-size:12px;cursor:pointer}
 .workspace-app .written-code-toggle:hover{color:var(--accent)}
 .workspace-app .written-row pre{grid-column:1/-1;margin:4px 0 0 25px;padding:8px 10px;border-radius:6px;background:var(--surface-2);font:11.5px/1.55 ui-monospace,SFMono-Regular,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+
+.workspace-app .helper-blocked{display:grid;gap:4px;justify-self:start;max-width:620px;padding:9px 12px;border:1px solid color-mix(in srgb,#c47b29 45%,var(--border));border-left:3px solid #c47b29;border-radius:7px;font-size:12.5px;line-height:1.5;color:var(--text-muted)}
+.workspace-app .helper-blocked strong{color:var(--text);font-weight:600}
+.workspace-app .helper-blocked b,.workspace-app .helper-need b{color:var(--text);font-weight:600}
