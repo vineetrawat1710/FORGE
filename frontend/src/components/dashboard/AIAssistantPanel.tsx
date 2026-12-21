@@ -167,7 +167,7 @@ export function RequestAgentPanel({
                 return (
                   <div key={idx} style={{
                     alignSelf: 'flex-end', maxWidth: '88%', padding: '7px 11px', borderRadius: '10px', borderBottomRightRadius: '3px',
-                    background: 'var(--accent-solid)', color: '#fff', fontSize: '12px', lineHeight: 1.5, whiteSpace: 'pre-wrap',
+                    background: 'var(--accent-solid)', color: '#fff', fontSize: '12px', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
                   }}>{msg.content}</div>
                 )
               }

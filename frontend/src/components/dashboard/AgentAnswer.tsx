@@ -63,7 +63,7 @@ export const actionButton: CSSProperties = {
 export function InlineText({ text }: { text: string }) {
   const parts = text.split(/(`[^`]+`)/g)
   return <>{parts.map((part, i) => part.startsWith('`') && part.endsWith('`') && part.length > 2
-    ? <code key={i} style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: '0.92em', padding: '1px 5px', borderRadius: '4px', background: 'rgba(100,116,139,0.14)' }}>{part.slice(1, -1)}</code>
+    ? <code key={i} style={{ fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: '0.92em', padding: '1px 5px', borderRadius: '4px', background: 'rgba(100,116,139,0.14)', overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{part.slice(1, -1)}</code>
     : <span key={i}>{part}</span>)}</>
 }
 
@@ -88,7 +88,7 @@ function CodeBlock({ code }: { code: string }) {
     <div style={{ position: 'relative', marginTop: '6px' }}>
       <pre style={{
         margin: 0, padding: '8px 10px', paddingRight: '28px', borderRadius: '6px', background: 'rgba(15,23,42,0.92)', color: '#e2e8f0',
-        fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: '11px', lineHeight: 1.5, overflowX: 'auto', whiteSpace: 'pre',
+        fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: '11px', lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', wordBreak: 'break-word',
       }}>{code}</pre>
       <CopyButton text={code} dark />
     </div>

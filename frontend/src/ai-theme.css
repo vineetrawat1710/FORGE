@@ -907,3 +907,12 @@
 .workspace-app .diagnosis footer{padding-top:8px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-muted)}
 .workspace-app .diagnosis-error{margin:10px 24px 0;color:#b34c3f;font-size:12.5px}
 .workspace-app .diagnosis-changes .unset{color:var(--text-muted);font-style:italic;font-size:12px}
+
+/* AI sidebar: answers wrap inside the panel, never scroll sideways */
+.workspace-app .ai-panel :is(div,p,span,li,pre,code,table,a){max-width:100%}
+.workspace-app .ai-panel,.workspace-app .ai-panel>div{overflow-x:clip}
+.workspace-app .ai-panel :is(div,span){min-width:0}
+.workspace-app .ai-panel :is(p,span,div,li,a,strong,em,code,small,td,th,label){overflow-wrap:anywhere}
+.workspace-app .ai-panel pre{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:break-word}
+.workspace-app .ai-panel table{width:100%;table-layout:fixed}
+.workspace-app .ai-panel img,.workspace-app .ai-panel svg{flex-shrink:0}
