@@ -7,7 +7,8 @@ AUTH_COLUMNS = ("type", "token", "username", "password", "api_key_name", "api_ke
 OAUTH2_OPTIONS = ("header_prefix", "add_to", "grant_type", "token_url", "client_id", "client_secret", "scope",
                   "username", "password", "client_auth", "expires_at",
                   # authorization code (sign in) + refresh
-                  "auth_url", "use_pkce", "provider", "refresh_token", "audience")
+                  "auth_url", "use_pkce", "provider", "refresh_token", "audience",
+                  "builtin")  # builtin = "true": Forge's own GitHub/Google app (server-side client id + secret)
 AWS_OPTIONS = ("access_key", "secret_key", "region", "service", "session_token")
 OPTION_KEYS = frozenset(OAUTH2_OPTIONS + AWS_OPTIONS)
 

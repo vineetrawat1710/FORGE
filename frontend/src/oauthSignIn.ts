@@ -32,7 +32,12 @@ async function pkcePair(): Promise<{ verifier: string; challenge: string }> {
 export type SignInSettings = {
   auth_url: string; token_url: string; client_id: string; client_secret: string; scope: string; audience?: string
   client_auth: 'header' | 'body'; use_pkce: boolean; collection_id: string | null
+  builtin?: string | null  // 'github' | 'google': Forge's own app; the server fills in URLs, client id and secret
 }
+
+let builtinCache: Promise<Record<string, { label: string; scope: string }>> | null = null
+/** Providers Forge has its own app for (asked once per page load). */
+export const builtinProviders = () => (builtinCache ??= api.oauth2.builtin().then(r => r.providers).catch(() => { builtinCache = null; return {} }))
 
 /** Opens the sign-in popup and resolves with tokens. `signal` cancels the wait. */
 export async function signIn(settings: SignInSettings, signal?: AbortSignal): Promise<TokenResult> {
@@ -44,7 +49,7 @@ export async function signIn(settings: SignInSettings, signal?: AbortSignal): Pr
     const pkce = settings.use_pkce ? await pkcePair() : null
     const { url } = await api.oauth2.authorizeUrl({
       auth_url: settings.auth_url, client_id: settings.client_id, scope: settings.scope, audience: settings.audience || '',
-      redirect_uri: callbackUrl(), state, code_challenge: pkce?.challenge || '', collection_id: settings.collection_id,
+      redirect_uri: callbackUrl(), state, code_challenge: pkce?.challenge || '', collection_id: settings.collection_id, builtin: settings.builtin || null,
     })
     popup.location.href = url
     const answer = await waitForCallback(state, signal)
@@ -56,7 +61,7 @@ export async function signIn(settings: SignInSettings, signal?: AbortSignal): Pr
     return await exchange({
       grant_type: 'authorization_code', token_url: settings.token_url, client_id: settings.client_id, client_secret: settings.client_secret,
       client_auth: settings.client_auth, code: answer.code, code_verifier: pkce?.verifier || '', redirect_uri: callbackUrl(),
-      collection_id: settings.collection_id,
+      collection_id: settings.collection_id, builtin: settings.builtin || null,
     })
   } catch (error) {
     try { popup.close() } catch { /* already closed */ }
@@ -87,7 +92,7 @@ function waitForCallback(state: string, signal?: AbortSignal): Promise<CallbackM
 export const refreshToken = (settings: Omit<SignInSettings, 'auth_url' | 'scope' | 'use_pkce'> & { refresh_token: string }) =>
   exchange({
     grant_type: 'refresh_token', token_url: settings.token_url, client_id: settings.client_id, client_secret: settings.client_secret,
-    client_auth: settings.client_auth, refresh_token: settings.refresh_token, collection_id: settings.collection_id,
+    client_auth: settings.client_auth, refresh_token: settings.refresh_token, collection_id: settings.collection_id, builtin: settings.builtin || null,
   })
 
 type TokenPayload = Parameters<typeof api.oauth2.token>[0]

@@ -14,6 +14,13 @@ from app.services.oauth_service import OAuthService, parse_token_answer
 router = APIRouter(prefix="/api/v1/oauth2", tags=["oauth2"])
 
 
+@router.get("/builtin")
+def builtin_providers(current_user: UserResponse = Depends(get_current_user)) -> dict:
+    """Providers Forge has its own app for (sign in with nothing to set up)."""
+    from app.utils import builtin_oauth
+    return {"providers": builtin_oauth.available()}
+
+
 @router.post("/authorize-url")
 def get_authorize_url(payload: OAuth2AuthorizeRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     """The provider's sign-in link for the popup (variables filled in, PKCE challenge and state added)."""

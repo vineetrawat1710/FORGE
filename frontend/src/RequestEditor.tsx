@@ -1,8 +1,8 @@
 import { api } from './api'
-import { signIn, refreshToken, callbackUrl, type TokenResult } from './oauthSignIn'
+import { builtinProviders, signIn, refreshToken, callbackUrl, type TokenResult } from './oauthSignIn'
 import type { CollectionSummary } from './types/api'
 import { getPrefs } from './prefs'
-import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { BinaryBody, GraphQLBody, MultipartBody } from './components/dashboard/BodyFiles'
 import { Copy, Plus, Sparkles, Trash2 } from 'lucide-react'
 
@@ -196,6 +196,8 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
   const [copied, setCopied] = useState(false)
   const cancelRef = useRef<AbortController | null>(null)
+  const [builtins, setBuiltins] = useState<Record<string, { label: string; scope: string }>>({})
+  useEffect(() => { let live = true; void builtinProviders().then(p => { if (live) setBuiltins(p) }); return () => { live = false } }, [])
   // the first edit writes down the grant on screen, so typing a token URL cannot flip a new setup to another grant
   const f = (name: string, label: string, extra: { placeholder?: string; secret?: boolean; hint?: string } = {}) => <OptionField value={value} onChange={next => { setMessage(null); onChange({ ...next, options: { grant_type: grant, ...next.options } }) }} name={name} label={label} {...extra} />
   const expiresAt = Number(options.expires_at || 0)
@@ -226,14 +228,15 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
   }
 
   const startSignIn = async () => {
-    const missing = [!options.auth_url?.trim() && 'authorization URL', !options.token_url?.trim() && 'token URL', !options.client_id?.trim() && 'client ID'].filter(Boolean)
+    const missing = useBuiltin ? [] : [!options.auth_url?.trim() && 'authorization URL', !options.token_url?.trim() && 'token URL', !options.client_id?.trim() && 'client ID'].filter(Boolean)
     if (missing.length) { setMessage({ kind: 'error', text: `Enter the ${missing.join(', ')} first.` }); return }
     const controller = new AbortController()
     cancelRef.current = controller
     setBusy('signin'); setMessage(null)
     try {
       const res = await signIn({ auth_url: options.auth_url, token_url: options.token_url, client_id: options.client_id, client_secret: options.client_secret || '',
-        scope: options.scope || '', audience: options.audience || '', client_auth: clientAuth, use_pkce: usePkce, collection_id: collectionId }, controller.signal)
+        scope: options.scope || '', audience: options.audience || '', client_auth: clientAuth, use_pkce: useBuiltin || usePkce, collection_id: collectionId,
+        builtin: useBuiltin ? provider : null }, controller.signal)
       store(res, { grant_type: 'authorization_code' })
       setMessage({ kind: 'ok', text: `Signed in${validFor(res.expires_in)}.${res.refresh_token ? ' Forge renews it by itself when it expires.' : ''} Save to keep it.` })
     } catch (e) {
@@ -245,7 +248,7 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
     setBusy('refresh'); setMessage(null)
     try {
       const res = await refreshToken({ token_url: options.token_url, client_id: options.client_id || '', client_secret: options.client_secret || '', client_auth: clientAuth,
-        refresh_token: options.refresh_token, collection_id: collectionId })
+        refresh_token: options.refresh_token, collection_id: collectionId, builtin: useBuiltin ? provider : null })
       store(res)
       setMessage({ kind: 'ok', text: `Token renewed${validFor(res.expires_in)}. Save to keep it.` })
     } catch (e) {
@@ -256,10 +259,12 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
   const preset = (key: string) => {
     const p = OAUTH_PRESETS[key]
     setMessage(null)
-    if (!p) { setOpt({ provider: 'custom' }); return }
-    setOpt({ provider: key, auth_url: p.auth_url, token_url: p.token_url, scope: p.scope, client_auth: 'body' })
+    if (!p) { setOpt({ provider: 'custom', builtin: 'false' }); return }
+    setOpt({ provider: key, auth_url: p.auth_url, token_url: p.token_url, scope: p.scope, client_auth: 'body', builtin: builtins[key] ? 'true' : 'false' })
   }
   const provider = options.provider || ''
+  // Forge's own GitHub/Google app: pick the provider and sign in, nothing to register or paste
+  const useBuiltin = signInGrant && !!builtins[provider] && options.builtin !== 'false'
 
   return <>
     <div className="editor-field-grid">
@@ -281,17 +286,20 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
           <option value="" disabled>Choose to fill in the URLs</option>
           {Object.entries(OAUTH_PRESETS).map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
           <option value="custom">Other (fill in yourself)</option>
-        </select>{OAUTH_PRESETS[provider] && <small>Create the app in {OAUTH_PRESETS[provider].help}.</small>}</label>}
-        {signInGrant && f('auth_url', 'Authorization URL', { placeholder: 'https://auth.example.com/authorize' })}
-        {f('token_url', 'Token URL', { placeholder: 'https://auth.example.com/oauth/token' })}
-        {f('client_id', 'Client ID')}
-        {f('client_secret', signInGrant ? 'Client secret (optional with PKCE)' : 'Client secret', { secret: true, placeholder: '{{CLIENT_SECRET}}' })}
+        </select>{OAUTH_PRESETS[provider] && !useBuiltin && <small>Create the app in {OAUTH_PRESETS[provider].help}.</small>}</label>}
+        {signInGrant && !useBuiltin && f('auth_url', 'Authorization URL', { placeholder: 'https://auth.example.com/authorize' })}
+        {!useBuiltin && f('token_url', 'Token URL', { placeholder: 'https://auth.example.com/oauth/token' })}
+        {!useBuiltin && f('client_id', 'Client ID')}
+        {!useBuiltin && f('client_secret', signInGrant ? 'Client secret (optional with PKCE)' : 'Client secret', { secret: true, placeholder: '{{CLIENT_SECRET}}' })}
         {f('scope', 'Scope', { placeholder: signInGrant ? 'openid email' : 'read write' })}
         {grant === 'password' && f('username', 'Username')}
         {grant === 'password' && f('password', 'Password', { secret: true })}
-        <label className="editor-field">Client authentication<select value={clientAuth} onChange={event => setOpt({ client_auth: event.target.value })}><option value="body">In the request body</option><option value="header">Basic auth header</option></select></label>
+        {!useBuiltin && <label className="editor-field">Client authentication<select value={clientAuth} onChange={event => setOpt({ client_auth: event.target.value })}><option value="body">In the request body</option><option value="header">Basic auth header</option></select></label>}
       </div>
-      {signInGrant && <>
+      {signInGrant && builtins[provider] && <p className="oauth-builtin">{useBuiltin
+        ? <>Signs in with Forge's own {builtins[provider].label} app: nothing to register or paste. <button type="button" className="link-button" onClick={() => setOpt({ builtin: 'false' })}>Use my own OAuth app</button></>
+        : <>Using your own OAuth app. <button type="button" className="link-button" onClick={() => setOpt({ builtin: 'true', client_auth: 'body' })}>Use Forge's {builtins[provider].label} app instead</button></>}</p>}
+      {signInGrant && !useBuiltin && <>
         <div className="oauth-callback">
           <span>Callback URL</span>
           <code>{callbackUrl()}</code>
@@ -306,11 +314,11 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
             ? <><button type="button" className="primary-button" disabled>Waiting for sign-in…</button><button type="button" className="quiet-button" onClick={() => cancelRef.current?.abort()}>Cancel</button></>
             : <button type="button" className="primary-button" disabled={!!busy} onClick={() => void startSignIn()}>{value.token ? 'Sign in again' : 'Sign in & get token'}</button>
           : <button type="button" className="primary-button" disabled={!!busy} onClick={() => void getToken()}>{busy === 'token' ? 'Getting token…' : 'Get new access token'}</button>}
-        {options.refresh_token && options.token_url && <button type="button" className="outline-button" disabled={!!busy} onClick={() => void refresh()}>{busy === 'refresh' ? 'Renewing…' : 'Refresh token'}</button>}
+        {options.refresh_token && (options.token_url || useBuiltin) && <button type="button" className="outline-button" disabled={!!busy} onClick={() => void refresh()}>{busy === 'refresh' ? 'Renewing…' : 'Refresh token'}</button>}
         {message && <span className={message.kind === 'error' ? 'auth-error' : 'auth-ok'} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</span>}
       </div>
       <p className="auth-hint">{signInGrant
-        ? <>A window opens the provider's own sign-in page; Forge never sees your password. The code it sends back is swapped for a token by the Forge server, so the client secret stays out of this page.</>
+        ? <>A window opens {useBuiltin ? `${builtins[provider].label}'s` : "the provider's own"} sign-in page; Forge never sees your password. The code it sends back is swapped for a token by the Forge server, so the client secret stays out of this page.</>
         : <><code>{'{{variables}}'}</code> work in every field. The token request is made by the Forge server, like your other requests.</>}</p>
     </fieldset>
   </>

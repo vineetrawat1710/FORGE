@@ -20,6 +20,7 @@ class OAuth2TokenRequest(BaseModel):
     code_verifier: str = Field(default="", max_length=128)
     redirect_uri: str = Field(default="", max_length=2048)
     refresh_token: str = Field(default="", max_length=4096)
+    builtin: Literal["github", "google"] | None = None  # Forge's own app: URLs and credentials come from the server
     collection_id: UUID | None = None  # its variables (and globals, the active environment) fill {{...}}
     verify_ssl: bool = True
 
@@ -36,6 +37,7 @@ class OAuth2AuthorizeRequest(BaseModel):
     state: str = Field(..., min_length=16, max_length=128)
     code_challenge: str = Field(default="", max_length=128)
     collection_id: UUID | None = None
+    builtin: Literal["github", "google"] | None = None
 
 
 class OAuth2TokenResponse(BaseModel):

@@ -34,6 +34,11 @@ class OAuthService:
     def authorize_url(self, user, payload: OAuth2AuthorizeRequest) -> str:
         """The provider's sign-in link: response_type=code, our callback, the state, and the PKCE challenge."""
         r = self._resolver(user, payload.collection_id)
+        if payload.builtin:  # Forge's own app: fixed provider URL and our client id
+            from app.utils import builtin_oauth
+            provider, client_id, _secret = builtin_oauth.resolve(payload.builtin)
+            payload = payload.model_copy(update={"auth_url": provider.auth_url, "client_id": client_id, "scope": payload.scope or provider.default_scope})
+            r = lambda text: text.strip() if text else ""  # noqa: E731  (nothing user-written left to fill in)
         base = _with_default_scheme(r(payload.auth_url))
         parts = urlsplit(base)
         if parts.scheme not in ("http", "https") or not parts.netloc:
@@ -59,6 +64,8 @@ class OAuthService:
         return await self._post(url, form, headers, payload.verify_ssl)
 
     async def prepare_local(self, user, payload: OAuth2TokenRequest) -> dict:
+        if payload.builtin:
+            raise RequestExecutionError("Forge's built-in sign-in talks to GitHub or Google directly.")
         """For a token server on the user's own computer (Keycloak on localhost...): the ready-made token request,
         variables filled in, for the page to send through the Forge local helper. Only for local addresses."""
         from app.services.local_relay import is_private_target
@@ -70,6 +77,15 @@ class OAuthService:
 
     def prepare(self, user, payload: OAuth2TokenRequest) -> tuple[str, dict, dict]:
         r = self._resolver(user, payload.collection_id)
+        if payload.builtin:
+            # Forge's secret goes to the provider's real token URL and nowhere else, whatever the page sent
+            from app.utils import builtin_oauth
+            provider, client_id, secret = builtin_oauth.resolve(payload.builtin)
+            payload = payload.model_copy(update={"token_url": provider.token_url, "client_id": client_id, "client_secret": secret, "client_auth": "body"})
+            resolve_user = r
+            r = lambda text: text.strip() if text else ""  # noqa: E731
+            if payload.grant_type == "refresh_token":
+                payload = payload.model_copy(update={"refresh_token": resolve_user(payload.refresh_token)})
         url = _with_default_scheme(r(payload.token_url))
         client_id, client_secret = r(payload.client_id), r(payload.client_secret)
         form = {"grant_type": payload.grant_type}
@@ -174,10 +190,11 @@ async def refresh_if_expired(service, user, request, collection, console_logs) -
     auth = holder.auth if where == "collection" else holder
     options = dict((auth.get("options") if isinstance(auth, dict) else auth.options) or {})
     expires_at = str(options.get("expires_at") or "")
-    if not (expires_at.isdigit() and int(expires_at) <= time.time() + 30 and options.get("refresh_token") and options.get("token_url")):
+    builtin = options.get("provider") if options.get("builtin") == "true" and options.get("provider") in ("github", "google") else None
+    if not (expires_at.isdigit() and int(expires_at) <= time.time() + 30 and options.get("refresh_token") and (options.get("token_url") or builtin)):
         return None
     payload = OAuth2TokenRequest(
-        grant_type="refresh_token", token_url=options["token_url"], client_id=options.get("client_id", ""),
+        grant_type="refresh_token", token_url=options.get("token_url") or "https://builtin.invalid", client_id=options.get("client_id", ""), builtin=builtin,
         client_secret=options.get("client_secret", ""), refresh_token=options["refresh_token"],
         client_auth="body" if options.get("client_auth") == "body" else "header",
         collection_id=getattr(request, "collection_id", None),
