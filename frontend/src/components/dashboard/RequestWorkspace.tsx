@@ -180,7 +180,7 @@ export function RequestWorkspace({
           collection={collections.find(c => c.id === draft.collection_id) || null}
           onEditCollection={draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
       </div>
-        <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} />
+        <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} />
       </section>
       {activeNav === 'Collections' && <div className="workspace-data-list">{requests.map(item => <button key={item.id} onClick={() => onOpenRequest(item)}><b className={`method-${item.method.toLowerCase()}`}>{item.method}</b> {item.name}<small>{item.url}</small></button>)}</div>}
     </>

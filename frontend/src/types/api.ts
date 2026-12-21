@@ -76,6 +76,8 @@ export type ExecutionResult = {
   console_logs?: ConsoleLog[]
   test_results?: TestResult[]
   script_error?: string | null
+  helper_needed?: boolean  // the target is on the user's computer and the local helper is not running
+  helper_url?: string
 }
 
 export type TestResult = { name: string; passed: boolean; skipped?: boolean; error?: string | null }

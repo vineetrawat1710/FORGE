@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react'
 import { api, executeWithHelper } from '../api'
-import { helperCode, helperReady } from '../localHelper'
+import { helperReady } from '../localHelper'
 import { getPrefs } from '../prefs'
 import type { ExecutionResult, RequestDraft, RequestItem } from '../types/api'
 import { defaultDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
@@ -190,9 +190,13 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
       const result = await helperReady() ? await executeWithHelper(payload) : await api.requests.executeDraft(payload)
       setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: result } : t))
     } catch (error) {
-      let message = error instanceof Error ? error.message : 'Request execution failed.'
-      if (/not allowed/i.test(message) && !helperCode()) {
-        message += ' Forge runs in the cloud, so it cannot reach localhost or your local network by itself. Start the Forge local helper on your computer (Settings > Local helper) to send it from there.'
+      const message = error instanceof Error ? error.message : 'Request execution failed.'
+      if (/not allowed/i.test(message) && !(await helperReady())) {
+        // a local address and no helper: the response area offers to start it, then sends again by itself
+        const details = (error as { details?: { console_logs?: ExecutionResult['console_logs'] } } | null)?.details
+        const needed: ExecutionResult = { status_code: null, headers: {}, body: null, duration_ms: 0, error: message, console_logs: details?.console_logs || [], test_results: [], helper_needed: true, helper_url: draft.url }
+        setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: needed } : t))
+        return
       }
       const details = (error as { details?: { console_logs?: ExecutionResult['console_logs']; duration_ms?: number } } | null)?.details
       if (details?.console_logs?.length) {

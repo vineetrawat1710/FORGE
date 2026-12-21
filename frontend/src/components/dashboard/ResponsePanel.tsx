@@ -3,6 +3,7 @@ import { openCookies } from './CookiesModal'
 import { useMemo, useState, useRef, useEffect } from 'react'
 import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown, BookmarkPlus } from 'lucide-react'
 import type { ExecutionResult, ConsoleLog } from '../../types/api'
+import { HelperNeeded } from './HelperSetup'
 
 type ResponsePanelProps = {
   sent: ExecutionResult | null
@@ -10,6 +11,7 @@ type ResponsePanelProps = {
   onClear: () => void
   onSaveExample?: () => void  // missing: the request is not saved yet
   onClearConsole?: () => void
+  onRetry?: () => void  // send again (after the local helper starts)
 }
 
 type ResponseTab = 'Pretty' | 'Raw' | 'Headers' | 'Cookies' | 'Tests' | 'Timeline' | 'Console'
@@ -51,7 +53,7 @@ const ConsoleRow = ({ log, expanded, toggle }: { log: ConsoleLog, expanded: bool
   )
 }
 
-export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample }: ResponsePanelProps) {
+export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample, onRetry }: ResponsePanelProps) {
   const [activeTab, setActiveTab] = useState<ResponseTab>('Pretty')
   const [expandedLogs, setExpandedLogs] = useState<Set<number>>(new Set())
   const consoleEndRef = useRef<HTMLDivElement>(null)
@@ -211,7 +213,7 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
     </div>
     <div className="response-view-label">{activeTab} view</div>
     <div className="response-viewer" style={activeTab === 'Console' ? { padding: '16px 24px', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : undefined}>
-      {sent ? renderContent() : (
+      {sent?.helper_needed && onRetry && activeTab !== 'Console' ? <HelperNeeded url={sent.helper_url} onReady={onRetry} /> : sent ? renderContent() : (
         activeTab === 'Console' ? (
           <div className="empty-split">
             <div className="es-text">

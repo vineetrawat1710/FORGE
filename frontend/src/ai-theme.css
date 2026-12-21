@@ -813,20 +813,29 @@
 .workspace-app .env-empty{margin-top:28px;padding:0}
 .workspace-app .runner-empty-split{padding:4px 0}
 
-/* Settings > Local helper */
-.workspace-app .helper-status{display:inline-flex;align-items:center;gap:8px;margin:14px 0 6px;padding:6px 12px;border:1px solid var(--border);border-radius:999px;color:var(--text);font-size:12.5px;font-weight:600}
-.workspace-app .helper-status i{width:8px;height:8px;border-radius:50%;background:var(--muted)}
-.workspace-app .helper-status.on i{background:var(--syntax-get,#347043);box-shadow:0 0 0 3px color-mix(in srgb,var(--syntax-get,#347043) 22%,transparent)}
-.workspace-app .helper-status.warn i{background:#c47b29}
-.workspace-app .helper-status small{color:var(--text-muted);font-weight:500}
-.workspace-app .helper-steps{display:grid;gap:0;margin:8px 0 0;padding:0;list-style:none;counter-reset:step}
-.workspace-app .helper-steps li{position:relative;display:grid;gap:4px;padding:16px 0 16px 34px;border-bottom:1px solid var(--border);counter-increment:step}
-.workspace-app .helper-steps li:before{content:counter(step);position:absolute;left:0;top:16px;display:grid;place-items:center;width:22px;height:22px;border:1px solid var(--border);border-radius:50%;color:var(--text-muted);font-size:11.5px;font-weight:600}
-.workspace-app .helper-steps strong{color:var(--bright);font-size:13.5px;font-weight:600}
-.workspace-app .helper-steps li>span{color:var(--muted);font-size:12.5px;line-height:1.5}
-.workspace-app .helper-steps .outline-button{justify-self:start;margin-top:6px;text-decoration:none}
-.workspace-app .helper-command{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}
-.workspace-app .helper-command code{padding:7px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text);font:12.5px ui-monospace,SFMono-Regular,monospace}
-.workspace-app .helper-command .settings-input{width:200px;font-family:ui-monospace,SFMono-Regular,monospace;letter-spacing:.04em}
-.workspace-app .helper-paired{color:var(--text);font:12.5px ui-monospace,SFMono-Regular,monospace}
-.workspace-app .helper-safety{margin:14px 0 0;color:var(--muted);font-size:12px;line-height:1.55;max-width:720px}
+/* Local helper: setup steps (response area and Settings) */
+.workspace-app .helper-setup{display:grid;gap:10px;margin-top:4px}
+.workspace-app .helper-os{display:inline-flex;justify-self:start;gap:2px;padding:2px;border:1px solid var(--border);border-radius:7px;background:var(--surface)}
+.workspace-app .helper-os button{height:26px;padding:0 12px;border:0;border-radius:5px;background:transparent;color:var(--text-muted);font-size:12px;font-weight:600;cursor:pointer}
+.workspace-app .helper-os button.active{background:var(--surface-2);color:var(--text)}
+.workspace-app .helper-steps{display:grid;gap:12px;margin:2px 0 0;padding:0;list-style:none;counter-reset:step}
+.workspace-app .helper-steps li{position:relative;display:grid;gap:6px;padding-left:30px;counter-increment:step}
+.workspace-app .helper-steps li:before{content:counter(step);position:absolute;left:0;top:0;display:grid;place-items:center;width:20px;height:20px;border:1px solid var(--border);border-radius:50%;color:var(--text-muted);font-size:11px;font-weight:600}
+.workspace-app .helper-steps strong{margin:0;color:var(--text);font-size:13px;font-weight:600}
+.workspace-app .helper-steps li>span{color:var(--text-muted);font-size:12.5px;line-height:1.5}
+.workspace-app .helper-steps .outline-button{justify-self:start;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer}
+.workspace-app .helper-steps .outline-button:hover{border-color:var(--accent);color:var(--accent)}
+.workspace-app .helper-command{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0}
+.workspace-app .helper-command code{flex:1 1 260px;min-width:0;overflow-x:auto;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text);font:11.5px/1.5 ui-monospace,SFMono-Regular,monospace;white-space:nowrap}
+.workspace-app .helper-need{margin:0!important;color:var(--text-muted);font-size:12px!important}
+.workspace-app .helper-need a{color:var(--accent)}
+.workspace-app .helper-status{display:inline-flex;justify-self:start;align-items:center;gap:8px;padding:5px 11px;border:1px solid var(--border);border-radius:999px;color:var(--text);font-size:12px;font-weight:600}
+.workspace-app .helper-status i{width:8px;height:8px;border-radius:50%;background:#c47b29;animation:helper-wait 1.4s ease-in-out infinite}
+.workspace-app .helper-status.on i{background:var(--syntax-get,#347043);animation:none}
+@keyframes helper-wait{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.workspace-app .helper-status i{animation:none}}
+.workspace-app .helper-safety{margin:16px 0 0;color:var(--muted);font-size:12px;line-height:1.55;max-width:720px}
+.workspace-app .helper-path .hp-row{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:10px 14px;font-size:12px;color:var(--text-muted)}
+.workspace-app .helper-path .hp-row+.hp-row{border-top:1px solid var(--border)}
+.workspace-app .helper-path .hp-row b{color:var(--text);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .settings-body .helper-setup{margin-top:16px}

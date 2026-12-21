@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Download, Keyboard, LogOut, Database, SlidersHorizontal, Send, User, Plug, Copy } from 'lucide-react'
-import { checkHelper, helperCode, onHelperChange, setHelperCode, type HelperState } from '../../localHelper'
+import { Download, Keyboard, LogOut, Database, SlidersHorizontal, Send, User, Plug } from 'lucide-react'
+import { HelperSteps, useHelperState } from './HelperSetup'
 import { openCookies } from './CookiesModal'
 import { api } from '../../api'
 import { usePrefs } from '../../prefs'
@@ -26,51 +26,14 @@ function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (val
   return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`settings-toggle ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}><i /></button>
 }
 
-const AGENT_COMMAND = 'node forge-agent.mjs'
-
-/** Settings > Local helper: status, the three setup steps, and pairing. */
+/** Settings > Local helper: what it is, whether it is running, and how to start it. */
 function HelperSettings() {
-  const [state, setState] = useState<HelperState | null>(null)
-  const [code, setCode] = useState('')
-  const [copied, setCopied] = useState(false)
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const refresh = () => { void checkHelper(true).then(setState) }
-  useEffect(() => {
-    refresh()
-    const stop = onHelperChange(refresh)
-    const timer = window.setInterval(refresh, 4000)
-    return () => { stop(); window.clearInterval(timer) }
-  }, [])
-  const pair = async () => {
-    setHelperCode(code)
-    const next = await checkHelper(true)
-    setState(next)
-    setMessage(next.paired ? { kind: 'ok', text: 'Paired. Requests to localhost now go through the helper.' }
-      : next.running ? { kind: 'error', text: 'That code does not match. Copy it from the helper window.' }
-      : { kind: 'error', text: 'The helper is not running. Start it first (step 2).' })
-    if (next.paired) setCode('')
-  }
-  const status = !state ? 'Checking…' : state.paired ? 'Connected' : state.running ? 'Running, not paired with this browser' : 'Not running'
-  const tone = state?.paired ? 'on' : state?.running ? 'warn' : 'off'
+  const state = useHelperState()
   return <>
     <h2>Local helper</h2>
-    <p className="settings-intro">Forge runs in the cloud, so it cannot reach <code>localhost</code> or your local network by itself. The helper is a small program you run on your computer: requests to local addresses are sent from there, and everything else (variables, auth, scripts, tests, history) works as usual.</p>
-    <div className={`helper-status ${tone}`} role="status"><i aria-hidden="true" />{status}{state?.paired && state.version ? <small>v{state.version}</small> : null}</div>
-    <ol className="helper-steps">
-      <li><strong>Download the helper</strong><span>One file, no install. It needs Node.js 18 or newer.</span>
-        <a className="outline-button" href="/forge-agent.mjs" download="forge-agent.mjs"><Download size={14} /> forge-agent.mjs</a></li>
-      <li><strong>Start it</strong><span>In a terminal, in the folder you saved it to. Leave the window open while you work.</span>
-        <div className="helper-command"><code>{AGENT_COMMAND}</code><button type="button" className="outline-button" onClick={() => { void navigator.clipboard.writeText(AGENT_COMMAND); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }}><Copy size={14} />{copied ? 'Copied' : 'Copy'}</button></div></li>
-      <li><strong>Pair this browser</strong><span>Paste the pairing code the helper prints. You do this once per browser.</span>
-        {state?.paired
-          ? <div className="helper-command"><span className="helper-paired">Paired as {helperCode().slice(0, 4)}-••••-••••</span><button type="button" className="outline-button" onClick={() => { setHelperCode(''); setMessage(null) }}>Unpair</button></div>
-          : <form className="helper-command" onSubmit={event => { event.preventDefault(); void pair() }}>
-              <input className="settings-input" value={code} onChange={event => setCode(event.target.value)} placeholder="ABCD-EFGH-JKMN" aria-label="Pairing code" spellCheck={false} autoComplete="off" />
-              <button className="outline-button" disabled={!code.trim()}>Pair</button>
-            </form>}
-        {message && <p className={`settings-notice ${message.kind}`}>{message.text}</p>}</li>
-    </ol>
-    <p className="helper-safety">The helper listens on 127.0.0.1 only, answers only this website, needs the pairing code on every call, and only sends to local addresses (localhost, 127.x, 10.x, 172.16–31.x, 192.168.x, *.local). It never touches the internet for Forge.</p>
+    <p className="settings-intro">Forge runs in the cloud, so it cannot reach <code>localhost</code> or your local network by itself. The helper is a small program you start on your computer: requests to local addresses are sent from there, and everything else (variables, auth, scripts, tests, history) works as usual. Forge finds it by itself; there is nothing to sign in or pair.</p>
+    <HelperSteps state={state} />
+    <p className="helper-safety">The helper listens on 127.0.0.1 only, answers only this website, and only sends to local addresses (localhost, 127.x, 10.x, 172.16–31.x, 192.168.x, *.local). It never reaches the internet for Forge.</p>
   </>
 }
 

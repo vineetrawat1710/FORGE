@@ -2,49 +2,27 @@
 // Forge local helper
 // Lets the Forge website send requests to localhost and your local network, from this computer.
 //
-//   node forge-agent.mjs                 start (prints your pairing code)
-//   node forge-agent.mjs --new-code      start with a new pairing code (unpairs every browser)
+//   node forge-agent.mjs                 start it; Forge finds it by itself
 //   node forge-agent.mjs --origin URL    also accept a self-hosted Forge at URL
 //
-// Safety: it listens on 127.0.0.1 only, answers only Forge's own website, needs the pairing code on every
-// call, and only sends to local addresses (localhost, 127.x, 10.x, 172.16-31.x, 192.168.x, *.local ...).
+// Safety: it listens on 127.0.0.1 only, answers only Forge's own website (other sites are refused by the
+// browser's Origin header, and DNS-rebinding tricks by the Host check), and only sends to local addresses
+// (localhost, 127.x, 10.x, 172.16-31.x, 192.168.x, *.local ...), never to the internet.
 // No dependencies: only modules that ship with Node 18+.
 
 import http from 'node:http'
 import https from 'node:https'
 import net from 'node:net'
 import dns from 'node:dns/promises'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
-import crypto from 'node:crypto'
 
-const VERSION = '1.0.0'
+const VERSION = '1.1.0'
 const PORT = 47823
 const MAX_BODY = 10 * 1024 * 1024
 const ORIGINS = new Set(['https://forge-t5ce.onrender.com', 'http://localhost:5173', 'http://127.0.0.1:5173'])
-const CONFIG = path.join(os.homedir(), '.forge-agent.json')
+const HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`])
 
 const args = process.argv.slice(2)
 for (let i = 0; i < args.length; i++) if (args[i] === '--origin' && args[i + 1]) ORIGINS.add(args[++i].replace(/\/+$/, ''))
-
-function loadCode() {
-  if (!args.includes('--new-code')) {
-    try { const saved = JSON.parse(fs.readFileSync(CONFIG, 'utf8')); if (typeof saved.code === 'string' && saved.code.length >= 12) return saved.code } catch { /* first run */ }
-  }
-  const alphabet = 'ABCDEFGHJKMNPQRSTVWXYZ23456789'
-  const raw = Array.from(crypto.randomBytes(12), b => alphabet[b % alphabet.length]).join('')
-  const code = `${raw.slice(0, 4)}-${raw.slice(4, 8)}-${raw.slice(8, 12)}`
-  fs.writeFileSync(CONFIG, JSON.stringify({ code }), { mode: 0o600 })
-  return code
-}
-const CODE = loadCode()
-
-function sameCode(given) {
-  const a = Buffer.from(String(given || '').toUpperCase())
-  const b = Buffer.from(CODE)
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
-}
 
 // ---- which targets are local
 function isPrivateIp(ip) {
@@ -137,13 +115,14 @@ function readJson(req) {
 
 const server = http.createServer(async (req, res) => {
   const origin = req.headers.origin || ''
+  if (!HOSTS.has(String(req.headers.host || '').toLowerCase())) { res.writeHead(403); res.end(); return } // DNS rebinding
   if (!ORIGINS.has(origin)) { res.writeHead(403); res.end(); return } // only Forge's own website
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
       'Access-Control-Allow-Origin': origin,
       'Access-Control-Allow-Methods': 'GET, POST',
-      'Access-Control-Allow-Headers': 'Content-Type, X-Forge-Code',
+      'Access-Control-Allow-Headers': 'Content-Type',
       'Access-Control-Allow-Private-Network': 'true', // Chrome asks before a public site talks to localhost
       'Access-Control-Max-Age': '600',
       'Vary': 'Origin',
@@ -152,9 +131,7 @@ const server = http.createServer(async (req, res) => {
     return
   }
 
-  const paired = sameCode(req.headers['x-forge-code'])
-  if (req.method === 'GET' && req.url === '/health') return reply(res, origin, 200, { app: 'forge-agent', version: VERSION, paired })
-  if (!paired) return reply(res, origin, 401, { error: 'Wrong pairing code. Copy it from the helper window.' })
+  if (req.method === 'GET' && req.url === '/health') return reply(res, origin, 200, { app: 'forge-agent', version: VERSION })
 
   if (req.method === 'POST' && req.url === '/send') {
     let job
@@ -179,11 +156,8 @@ server.on('error', (err) => {
 
 server.listen(PORT, '127.0.0.1', () => {
   console.log('')
-  console.log('  Forge local helper is running.')
-  console.log('')
-  console.log(`  Pairing code:  ${CODE}`)
-  console.log('')
-  console.log('  In Forge: Settings > Local helper > paste the code. You only do this once per browser.')
-  console.log('  Leave this window open while you send requests to localhost. Ctrl+C stops it.')
+  console.log(`  Forge local helper ${VERSION} is running.`)
+  console.log('  Forge finds it by itself: go back to Forge and send your request.')
+  console.log('  Leave this window open while you work with localhost. Ctrl+C stops it.')
   console.log('')
 })
