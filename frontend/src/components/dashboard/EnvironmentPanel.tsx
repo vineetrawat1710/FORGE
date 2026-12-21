@@ -27,7 +27,13 @@ function getEnvColor(name: string) {
 }
 
 export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelProps) {
-  const [selectedId, setSelectedId] = useState<string | null>(environments[0]?.id || null)
+  const [selectedId, setSelectedId] = useState<string | null>((environments.find(e => e.is_active) || environments[0])?.id || null)
+  // Like Postman: always show one. When none is picked (the list loaded late, or the open one was deleted), open the active one, else the first.
+  useEffect(() => {
+    if (selectedId && environments.some(e => e.id === selectedId)) return
+    const next = (environments.find(e => e.is_active) || environments[0])?.id || null
+    if (next !== selectedId) setSelectedId(next)
+  }, [environments, selectedId])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
