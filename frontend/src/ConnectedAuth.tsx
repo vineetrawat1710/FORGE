@@ -48,8 +48,8 @@ function SocialButtons() {
     <div className="social-buttons">
       {providers.filter(p => SOCIAL[p]).map(p => {
         const { label, Icon } = SOCIAL[p]
-        return <a key={p} className="social-button" href={`/api/v1/auth/oauth/${p}/start`} aria-disabled={!!going} onClick={event => { if (going) event.preventDefault(); else setGoing(p) }}>
-          {going === p ? <Loader2 size={17} className="spin" /> : <Icon />}<span>Continue with {label}</span>
+        return <a key={p} className="social-button" href={`/api/v1/auth/oauth/${p}/start`} aria-label={`Continue with ${label}`} aria-disabled={!!going} onClick={event => { if (going) event.preventDefault(); else setGoing(p) }}>
+          {going === p ? <Loader2 size={17} className="spin" /> : <Icon />}<span>{label}</span>
         </a>
       })}
     </div>
