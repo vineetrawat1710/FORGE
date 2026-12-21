@@ -1,4 +1,4 @@
-import { Bot, Folder, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server } from 'lucide-react'
+import { Bot, Folder, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server, Upload } from 'lucide-react'
 import { useState, useEffect, useMemo } from 'react'
 import { openExample } from './ExampleModal'
 import type { CollectionSummary, ExampleSummary, RequestItem } from '../../types/api'
@@ -241,7 +241,17 @@ export function WorkspaceSidebar({
         </span>
       </button>
       <div className="explorer-content">
-        {!collections.length && !requests.length ? <div className="explorer-empty"><span>No collections yet</span><button type="button" onClick={openCreateModal}>Create one</button><button type="button" onClick={openImportModal}>Import collection</button></div> : null}
+        {!collections.length && !requests.length ? (
+          <div className="explorer-empty-card">
+            <span className="eec-icon" aria-hidden="true"><Folder size={16}/></span>
+            <strong>No collections yet</strong>
+            <p>Group saved requests to run, share and mock them together.</p>
+            <div className="eec-actions">
+              <button type="button" className="eec-primary" onClick={openCreateModal}><Plus size={13}/>Create one</button>
+              <button type="button" className="eec-secondary" onClick={openImportModal}><Upload size={13}/>Import collection</button>
+            </div>
+          </div>
+        ) : null}
         
         {collections.map(collection => (
           <div className={`explorer-group ${collapsedGroups.has(collection.id) ? 'collapsed' : ''}`} key={collection.id}>

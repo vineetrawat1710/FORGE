@@ -744,3 +744,17 @@
   .workspace-app .mock-side{position:static;display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
   .workspace-app .mock-empty{grid-template-columns:minmax(0,1fr)}
 }
+
+/* Sidebar: no collections yet */
+.workspace-app .explorer-empty-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:6px 10px 10px 12px;padding:14px 14px 13px;border:1px dashed var(--border);border-radius:8px;background:var(--surface)}
+.workspace-app .explorer-empty-card .eec-icon{display:grid;place-items:center;width:30px;height:30px;margin-bottom:2px;border-radius:7px;background:var(--surface-2);color:var(--accent)}
+.workspace-app .explorer-empty-card strong{color:var(--text);font-size:13px;font-weight:600;line-height:1.3}
+.workspace-app .explorer-empty-card p{margin:0;color:var(--text-muted);font-size:11.5px;line-height:1.45}
+.workspace-app .explorer-empty-card .eec-actions{display:flex;flex-direction:column;align-self:stretch;gap:6px;margin-top:6px}
+.workspace-app .explorer-empty-card button{display:flex;align-items:center;justify-content:center;gap:6px;width:100%;height:30px;padding:0 10px;border-radius:6px;font-size:12px;font-weight:600;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+.workspace-app .explorer-empty-card button:before{content:none}
+.workspace-app .explorer-empty-card .eec-primary{border:1px solid var(--accent-solid);background:var(--accent-solid);color:#fff}
+.workspace-app .explorer-empty-card .eec-primary:hover{filter:brightness(1.08)}
+.workspace-app .explorer-empty-card .eec-secondary{border:1px solid var(--border);background:transparent;color:var(--text)}
+.workspace-app .explorer-empty-card .eec-secondary:hover{border-color:var(--accent);color:var(--accent)}
+.workspace-app .explorer-empty-card button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
