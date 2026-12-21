@@ -590,12 +590,12 @@ async def unexpected_exception_handler(request: Request, exc: Exception):
     )
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])  # HEAD: uptime monitors check with it
 def health_check(request: Request) -> dict[str, str]:
     return build_success_response({"status": "ok"}, request_id=get_request_id(request), message="Healthy.", status_code=200)
 
 
-@app.get("/ready")
+@app.api_route("/ready", methods=["GET", "HEAD"])  # HEAD: uptime monitors (UptimeRobot) check with it
 def readiness_check(request: Request):
     """Ready = the database answers. Also what the keep-alive job calls, so the free database never idles into a pause."""
     from sqlalchemy import text
