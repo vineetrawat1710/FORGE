@@ -1,0 +1,313 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Play, Square, X } from 'lucide-react'
+import { runCollection, type RunEvent, type RunResult, type RunSummary } from '../../api'
+import type { CollectionSummary, EnvironmentSummary, RequestItem } from '../../types/api'
+
+type Props = {
+  collections: CollectionSummary[]
+  requests: RequestItem[]
+  environments: EnvironmentSummary[]
+  initialCollectionId?: string | null
+  onOpenRequest?: (request: RequestItem) => void
+}
+
+type DataFile = { name: string; rows: Record<string, unknown>[] }
+
+/** Minimal RFC 4180 CSV: quoted fields, escaped quotes, CRLF. First row is the header. */
+function parseCsv(text: string): Record<string, string>[] {
+  const rows: string[][] = []
+  let row: string[] = [], field = '', quoted = false
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i]
+    if (quoted) {
+      if (c === '"' && text[i + 1] === '"') { field += '"'; i++ }
+      else if (c === '"') quoted = false
+      else field += c
+    } else if (c === '"') quoted = true
+    else if (c === ',') { row.push(field); field = '' }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++
+      row.push(field); rows.push(row); row = []; field = ''
+    } else field += c
+  }
+  if (field || row.length) { row.push(field); rows.push(row) }
+  const [header, ...body] = rows.filter(r => r.some(cell => cell.trim()))
+  if (!header) return []
+  return body.map(r => Object.fromEntries(header.map((key, i) => [key.trim(), r[i] ?? ''])))
+}
+
+const statusClass = (r: RunResult) => r.error || (r.status_code ?? 0) >= 400 || r.failed ? 'bad' : 'ok'
+
+export function RunnerPanel({ collections, requests, environments, initialCollectionId, onOpenRequest }: Props) {
+  const [collectionId, setCollectionId] = useState(initialCollectionId || collections[0]?.id || '')
+  const [order, setOrder] = useState<string[]>([])
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [environment, setEnvironment] = useState<string>('active')
+  const [iterations, setIterations] = useState(1)
+  const [delay, setDelay] = useState(0)
+  const [stopOnFailure, setStopOnFailure] = useState(false)
+  const [data, setData] = useState<DataFile | null>(null)
+  const [dataError, setDataError] = useState<string | null>(null)
+
+  const [running, setRunning] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [total, setTotal] = useState(0)
+  const [results, setResults] = useState<RunResult[]>([])
+  const [summary, setSummary] = useState<RunSummary | null>(null)
+  const [filter, setFilter] = useState<'all' | 'failed'>('all')
+  const [open, setOpen] = useState<Set<number>>(new Set())
+  const abort = useRef<AbortController | null>(null)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { if (initialCollectionId) setCollectionId(initialCollectionId) }, [initialCollectionId])
+  useEffect(() => { if (!collectionId && collections[0]) setCollectionId(collections[0].id) }, [collections, collectionId])
+
+  const inCollection = useMemo(
+    () => requests.filter(r => r.collection_id === collectionId).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
+    [requests, collectionId],
+  )
+  // Reset order/selection when the collection (or its requests) change.
+  useEffect(() => {
+    setOrder(inCollection.map(r => r.id))
+    setSelected(new Set(inCollection.map(r => r.id)))
+  }, [inCollection])
+  useEffect(() => () => abort.current?.abort(), [])
+
+  const byId = useMemo(() => new Map(inCollection.map(r => [r.id, r])), [inCollection])
+  const runList = order.filter(id => selected.has(id) && byId.has(id))
+  const effectiveIterations = data ? data.rows.length : iterations
+
+  const move = (index: number, delta: number) => setOrder(prev => {
+    const next = [...prev]
+    const target = index + delta
+    if (target < 0 || target >= next.length) return prev
+    ;[next[index], next[target]] = [next[target], next[index]]
+    return next
+  })
+
+  const loadData = async (file: File) => {
+    setDataError(null)
+    try {
+      const text = await file.text()
+      const rows = file.name.toLowerCase().endsWith('.json') ? JSON.parse(text) : parseCsv(text)
+      if (!Array.isArray(rows) || !rows.length || rows.some(r => typeof r !== 'object' || r === null || Array.isArray(r))) {
+        throw new Error('Use a CSV with a header row, or a JSON array of objects.')
+      }
+      if (rows.length > 1000) throw new Error('At most 1000 rows.')
+      setData({ name: file.name, rows })
+    } catch (e) {
+      setData(null)
+      setDataError(e instanceof Error ? e.message : 'Could not read the file.')
+    }
+  }
+
+  const start = async () => {
+    if (!collectionId || !runList.length) return
+    const controller = new AbortController()
+    abort.current = controller
+    setRunning(true); setError(null); setResults([]); setSummary(null); setOpen(new Set()); setFilter('all')
+    setTotal(runList.length * effectiveIterations)
+    try {
+      await runCollection(collectionId, {
+        request_ids: runList,
+        environment_id: environment !== 'active' && environment !== 'none' ? environment : null,
+        use_no_environment: environment === 'none',
+        iterations: data ? 1 : iterations,
+        delay_ms: delay,
+        stop_on_failure: stopOnFailure,
+        data: data?.rows ?? null,
+      }, (event: RunEvent) => {
+        if (event.type === 'result') setResults(prev => [...prev, event])
+        else if (event.type === 'done') setSummary(event.summary)
+        else if (event.type === 'error') setError(event.message)
+      }, controller.signal)
+    } catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(e instanceof Error ? e.message : 'The run failed.')
+    } finally {
+      setRunning(false)
+      abort.current = null
+    }
+  }
+
+  const stop = () => abort.current?.abort()
+
+  const passed = results.reduce((n, r) => n + r.passed, 0)
+  const failedTests = results.reduce((n, r) => n + r.failed, 0)
+  const failedRequests = results.filter(r => r.error || (r.status_code ?? 0) >= 400).length
+  const shown = results.map((r, i) => [r, i] as const).filter(([r]) => filter === 'all' || statusClass(r) === 'bad')
+  const progress = total ? Math.min(100, Math.round((results.length / total) * 100)) : 0
+
+  return (
+    <main className="runner-panel">
+      <header className="runner-head">
+        <div>
+          <h1>Collection runner</h1>
+          <p>Runs the requests in order with their scripts and tests. Variables set with <code>pm.variables</code> carry over to the next request.</p>
+        </div>
+      </header>
+
+      <div className="runner-body">
+        <section className="runner-config" aria-label="Run settings">
+          <label className="runner-field">
+            <span>Collection</span>
+            <select value={collectionId} onChange={e => setCollectionId(e.target.value)} disabled={running}>
+              {!collections.length && <option value="">No collections yet</option>}
+              {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+          </label>
+
+          <div className="runner-requests">
+            <div className="runner-requests-head">
+              <span>Requests · {runList.length}/{inCollection.length}</span>
+              {inCollection.length > 0 && (
+                <button type="button" disabled={running} onClick={() => setSelected(selected.size === inCollection.length ? new Set() : new Set(inCollection.map(r => r.id)))}>
+                  {selected.size === inCollection.length ? 'Deselect all' : 'Select all'}
+                </button>
+              )}
+            </div>
+            {!inCollection.length && <p className="runner-empty">This collection has no saved requests.</p>}
+            <ol>
+              {order.filter(id => byId.has(id)).map((id, index) => {
+                const r = byId.get(id)!
+                return (
+                  <li key={id} className={selected.has(id) ? '' : 'off'}>
+                    <input type="checkbox" aria-label={`Include ${r.name}`} checked={selected.has(id)} disabled={running}
+                      onChange={() => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })} />
+                    <span className={`runner-method m-${r.method.toLowerCase()}`}>{r.method}</span>
+                    <span className="runner-name" title={r.url}>{r.name}</span>
+                    <span className="runner-move">
+                      <button type="button" aria-label="Move up" disabled={running || index === 0} onClick={() => move(index, -1)}><ArrowUp size={12} /></button>
+                      <button type="button" aria-label="Move down" disabled={running || index === order.length - 1} onClick={() => move(index, 1)}><ArrowDown size={12} /></button>
+                    </span>
+                  </li>
+                )
+              })}
+            </ol>
+          </div>
+
+          <label className="runner-field">
+            <span>Environment</span>
+            <select value={environment} onChange={e => setEnvironment(e.target.value)} disabled={running}>
+              <option value="active">Active environment</option>
+              <option value="none">No environment</option>
+              {environments.map(env => <option key={env.id} value={env.id}>{env.name}</option>)}
+            </select>
+          </label>
+
+          <div className="runner-row">
+            <label className="runner-field">
+              <span>Iterations</span>
+              <input type="number" min={1} max={100} value={data ? data.rows.length : iterations} disabled={running || !!data}
+                onChange={e => setIterations(Math.max(1, Math.min(100, Number(e.target.value) || 1)))} />
+            </label>
+            <label className="runner-field">
+              <span>Delay (ms)</span>
+              <input type="number" min={0} max={10000} step={100} value={delay} disabled={running}
+                onChange={e => setDelay(Math.max(0, Math.min(10000, Number(e.target.value) || 0)))} />
+            </label>
+          </div>
+
+          <div className="runner-field">
+            <span>Data file</span>
+            {data ? (
+              <div className="runner-file">
+                <FileUp size={14} /><span>{data.name} · {data.rows.length} rows</span>
+                <button type="button" aria-label="Remove data file" disabled={running} onClick={() => setData(null)}><X size={13} /></button>
+              </div>
+            ) : (
+              <button type="button" className="runner-file pick" disabled={running} onClick={() => fileInput.current?.click()}>
+                <FileUp size={14} /> Select CSV or JSON
+              </button>
+            )}
+            <input ref={fileInput} type="file" accept=".csv,.json,text/csv,application/json" hidden
+              onChange={e => { const f = e.target.files?.[0]; if (f) loadData(f); e.target.value = '' }} />
+            <small>One iteration per row. Columns become <code>{'{{variables}}'}</code> and <code>pm.iterationData</code>.</small>
+            {dataError && <small className="runner-error-text">{dataError}</small>}
+          </div>
+
+          <label className="runner-check">
+            <input type="checkbox" checked={stopOnFailure} disabled={running} onChange={e => setStopOnFailure(e.target.checked)} />
+            Stop the run when a request or test fails
+          </label>
+
+          {running ? (
+            <button type="button" className="runner-start stop" onClick={stop}><Square size={13} /> Stop run</button>
+          ) : (
+            <button type="button" className="runner-start" disabled={!runList.length} onClick={start}>
+              <Play size={13} /> Run {runList.length} request{runList.length === 1 ? '' : 's'}{effectiveIterations > 1 ? ` × ${effectiveIterations}` : ''}
+            </button>
+          )}
+        </section>
+
+        <section className="runner-results" aria-label="Run results" aria-live="polite">
+          {!results.length && !running && !error && !summary && (
+            <div className="runner-placeholder">
+              <Play size={18} />
+              <strong>No run yet</strong>
+              <span>Pick the requests and settings on the left, then run. Results appear here as each request finishes.</span>
+            </div>
+          )}
+          {error && <div className="runner-banner bad">{error}</div>}
+          {(results.length > 0 || running) && (
+            <>
+              <div className="runner-stats">
+                <div><strong>{results.length}{running && total ? ` / ${total}` : ''}</strong><span>requests</span></div>
+                <div className={failedRequests ? 'bad' : ''}><strong>{failedRequests}</strong><span>failed requests</span></div>
+                <div className="ok"><strong>{passed}</strong><span>tests passed</span></div>
+                <div className={failedTests ? 'bad' : ''}><strong>{failedTests}</strong><span>tests failed</span></div>
+                {summary && <div><strong>{summary.duration_ms < 1000 ? `${Math.round(summary.duration_ms)} ms` : `${(summary.duration_ms / 1000).toFixed(1)} s`}</strong><span>total time</span></div>}
+              </div>
+              {running && <div className="runner-progress" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${progress}%` }} /></div>}
+              {summary?.stopped_early && <div className="runner-banner warn">{summary.stopped_early}</div>}
+              {!running && summary && !summary.stopped_early && (
+                <div className={`runner-banner ${failedRequests || failedTests ? 'bad' : 'good'}`}>
+                  {failedRequests || failedTests
+                    ? `Finished with problems${summary.environment ? ` · ${summary.environment}` : ''}.`
+                    : `All requests and tests passed${summary.environment ? ` · ${summary.environment}` : ''}.`}
+                </div>
+              )}
+              <div className="runner-filter">
+                <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All</button>
+                <button type="button" className={filter === 'failed' ? 'active' : ''} onClick={() => setFilter('failed')}>Failed only</button>
+              </div>
+              <ul className="runner-list">
+                {shown.map(([r, i]) => {
+                  const expandable = r.tests.length > 0 || !!r.error || !!r.script_error
+                  const isOpen = open.has(i)
+                  const saved = byId.get(r.request_id)
+                  return (
+                    <li key={i} className={statusClass(r)}>
+                      <button type="button" className="runner-item" disabled={!expandable}
+                        onClick={() => setOpen(prev => { const next = new Set(prev); if (next.has(i)) next.delete(i); else next.add(i); return next })}>
+                        {expandable ? (isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span className="runner-spacer" />}
+                        {effectiveIterations > 1 && <span className="runner-iter">#{r.iteration + 1}</span>}
+                        <span className={`runner-method m-${r.method.toLowerCase()}`}>{r.method}</span>
+                        <span className="runner-name">{r.name}</span>
+                        <span className="runner-status">{r.status_code ?? (r.error ? 'Not sent' : '—')}</span>
+                        <span className="runner-time">{Math.round(r.duration_ms)} ms</span>
+                        {r.tests.length > 0 && <span className={`runner-tests ${r.failed ? 'bad' : 'ok'}`}>{r.passed}/{r.tests.length}</span>}
+                      </button>
+                      {isOpen && (
+                        <div className="runner-detail">
+                          {r.error && <p className="runner-error-text">{r.error}</p>}
+                          {r.script_error && <p className="runner-error-text">Script error: {r.script_error}</p>}
+                          {r.tests.map((t, k) => (
+                            <div key={k} className={`runner-test ${t.skipped ? 'skip' : t.passed ? 'ok' : 'bad'}`}>
+                              <span>{t.skipped ? 'SKIP' : t.passed ? 'PASS' : 'FAIL'}</span>
+                              <div><strong>{t.name}</strong>{t.error && <code>{t.error}</code>}</div>
+                            </div>
+                          ))}
+                          {saved && onOpenRequest && <button type="button" className="runner-open" onClick={() => onOpenRequest(saved)}>Open request</button>}
+                        </div>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </section>
+      </div>
+    </main>
+  )
+}

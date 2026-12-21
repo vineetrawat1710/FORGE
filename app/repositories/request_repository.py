@@ -29,6 +29,23 @@ class RequestRepository:
         stmt = select(RequestExecutionHistory).where(RequestExecutionHistory.id == history_id)
         return self.db.execute(stmt).scalar_one_or_none()
 
+    def delete_history_item(self, item: RequestExecutionHistory) -> None:
+        self.db.delete(item)
+        self.db.commit()
+
+    def delete_history_for_user(self, user_id: UUID, failed_only: bool = False) -> int:
+        from sqlalchemy import delete, or_
+        stmt = delete(RequestExecutionHistory).where(RequestExecutionHistory.user_id == user_id)
+        if failed_only:
+            stmt = stmt.where(or_(
+                RequestExecutionHistory.status_code.is_(None),
+                RequestExecutionHistory.status_code >= 400,
+                RequestExecutionHistory.execution_status != "success",
+            ))
+        count = self.db.execute(stmt).rowcount or 0
+        self.db.commit()
+        return count
+
     def list_by_user(self, user_id: UUID) -> list[Request]:
         stmt = select(Request).where(Request.user_id == user_id).order_by(Request.created_at.desc())
         return list(self.db.execute(stmt).scalars())

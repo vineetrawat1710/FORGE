@@ -14,10 +14,18 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.responses import Response
-from fastapi.staticfiles import StaticFiles
+from pathlib import Path
+
+from app.core.rate_limit import LIMITS, bucket_for, limiter
+from app.core.security import decode_token
 
 from app.core.config import get_settings
 from app.core.exceptions import (
+    TooManyAttemptsError,
+    InvalidAuthorizationError,
+    ExampleLimitError,
+    MockLimitError,
+    MockNotFoundError,
     ActiveEnvironmentNotFoundError,
     AuthenticationError,
     EnvironmentAccessDeniedError,
@@ -42,6 +50,11 @@ from app.routers.collection_router import router as collection_router
 from app.routers.ai_router import router as ai_router
 from app.routers.import_export_router import router as import_export_router
 from app.routers.environment_router import router as environment_router
+from app.routers.globals_router import router as globals_router
+from app.routers.cookie_router import router as cookie_router
+from app.routers.oauth_router import router as oauth_router
+from app.routers.example_router import router as example_router
+from app.routers.mock_router import router as mock_router, public_router as mock_public_router
 from app.routers.request_router import router as request_router
 from app.routers.user_router import router as auth_router
 from app.routers.history_router import router as history_router
@@ -91,8 +104,8 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
 class SuccessEnvelopeMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
-        if response.status_code >= 400 or response.status_code == 204:
-            return response
+        if response.status_code >= 400 or response.status_code == 204 or request.url.path.startswith("/mock/"):
+            return response  # mock servers answer exactly what the example says
 
         content_type = response.headers.get("content-type", "")
         if "application/json" not in content_type:
@@ -162,6 +175,9 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 class RequestTimeoutMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         timeout_seconds = settings.request_timeout_seconds
+        if request.url.path.startswith(("/api/v1/ai/agent", "/api/v1/ai/workspace-agent")) or request.url.path.endswith("/run"):
+            # The agent makes several LLM calls plus real HTTP requests in one turn.
+            timeout_seconds = max(timeout_seconds, settings.ai_agent_timeout_seconds)
         try:
             return await asyncio.wait_for(call_next(request), timeout=timeout_seconds)
         except asyncio.TimeoutError as exc:
@@ -192,13 +208,82 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+# The web app (built frontend) only loads its own files; API responses load nothing at all.
+SPA_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    "font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+)
+API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+
+
+class RateLimitMiddleware(BaseHTTPMiddleware):
+    """Brute-force / abuse limits: login & sign-up per IP; AI, sends and runs per user."""
+
+    async def dispatch(self, request: Request, call_next):
+        if not get_settings().rate_limit_enabled:
+            return await call_next(request)
+        bucket = bucket_for(request.method, request.url.path)
+        if bucket is None:
+            return await call_next(request)
+        limit, window, keyed_by = LIMITS[bucket]
+        who = f"ip:{request.client.host if request.client else 'unknown'}"
+        if keyed_by == "user":
+            auth = request.headers.get("authorization", "")
+            if auth.lower().startswith("bearer "):
+                try:
+                    who = "user:" + str(decode_token(auth[7:].strip(), settings.secret_key, "access")["sub"])
+                except Exception:
+                    pass  # invalid token: counted per IP, then rejected by auth
+        retry_after = limiter.hit(f"{bucket}:{who}", limit, window)
+        if retry_after:
+            request_id = get_request_id(request)
+            response = build_error_response("rate_limited", f"Too many requests. Try again in {int(retry_after) + 1} seconds.", request_id, 429)
+            response.headers["Retry-After"] = str(int(retry_after) + 1)
+            return attach_request_id(response, request_id)
+        return await call_next(request)
+
+
+class MockCorsMiddleware(BaseHTTPMiddleware):
+    """Mock servers are meant to be called from other web apps: any origin, no credentials.
+    Runs outside the app's own CORS rules, which stay strict for /api."""
+
+    async def dispatch(self, request: Request, call_next):
+        if not request.url.path.startswith("/mock/"):
+            return await call_next(request)
+        if request.method == "OPTIONS" and request.headers.get("access-control-request-method"):
+            return Response(status_code=204, headers={
+                "Access-Control-Allow-Origin": "*",
+                "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS",
+                "Access-Control-Allow-Headers": request.headers.get("access-control-request-headers", "*")[:1000],
+                "Access-Control-Max-Age": "600",
+            })
+        response = await call_next(request)
+        response.headers["Access-Control-Allow-Origin"] = "*"
+        response.headers["Access-Control-Expose-Headers"] = "*"
+        return response
+
+
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         response = await call_next(request)
+        path = request.url.path
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
-        response.headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+        if settings.is_production():
+            response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+        if path in ("/docs", "/redoc") or path.startswith("/docs/"):
+            pass  # Swagger/ReDoc load their own scripts; they are off in production
+        elif path.startswith("/mock/"):
+            # Mock bodies are user content on our origin: sandboxed (own origin, no scripts), so they cannot reach the app.
+            response.headers["Content-Security-Policy"] = API_CSP + "; sandbox"
+            response.headers["Cache-Control"] = "no-store"
+        elif path.startswith("/api/") or path == "/health":
+            response.headers["Content-Security-Policy"] = API_CSP
+        else:
+            response.headers["Content-Security-Policy"] = SPA_CSP
+        if path.startswith("/api/"):
+            response.headers.setdefault("Cache-Control", "no-store")  # never cache user data in shared caches
         response.headers["Permissions-Policy"] = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=()"
         return response
 
@@ -207,9 +292,14 @@ app = FastAPI(
     title=settings.app_name,
     version="0.1.0",
     description="API Studio AI backend. Successful JSON responses are wrapped in a standard envelope: {success, message, data, request_id}.",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    docs_url="/docs" if settings.docs_enabled() else None,
+    redoc_url="/redoc" if settings.docs_enabled() else None,
+    openapi_url="/openapi.json" if settings.docs_enabled() else None,
 )
+
+_problems = settings.production_problems()
+if _problems:
+    raise RuntimeError("Unsafe production configuration:\n- " + "\n- ".join(_problems))
 
 app.add_middleware(LoggingMiddleware)
 app.add_middleware(
@@ -227,23 +317,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.add_middleware(RequestTimeoutMiddleware)
+app.add_middleware(RateLimitMiddleware)
 app.add_middleware(BodySizeLimitMiddleware)
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(SuccessEnvelopeMiddleware)
 app.add_middleware(RequestIDMiddleware)
+app.add_middleware(MockCorsMiddleware)
 app.include_router(auth_router)
 app.include_router(environment_router)
+app.include_router(globals_router)
+app.include_router(cookie_router)
+app.include_router(oauth_router)
+app.include_router(example_router)
+app.include_router(mock_router)
+app.include_router(mock_public_router)
 app.include_router(collection_router)
 app.include_router(request_router)
 app.include_router(history_router)
 app.include_router(import_export_router)
 app.include_router(ai_router)
-app.mount("/static", StaticFiles(directory="frontend"), name="static")
-
-
-@app.get("/", include_in_schema=False)
-def frontend_home():
-    return FileResponse("frontend/index.html")
+# The built web app (npm run build -> frontend/dist). Only that folder is served: never the source tree.
+FRONTEND_DIST = (Path(__file__).parent / "frontend" / "dist").resolve()
 
 
 def custom_openapi():
@@ -309,6 +403,30 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
     return attach_request_id(response, request_id)
 
 
+@app.exception_handler(MockNotFoundError)
+async def mock_not_found_handler(request: Request, exc: MockNotFoundError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("mock_not_found", str(exc), request_id, 404), request_id)
+
+
+@app.exception_handler(MockLimitError)
+async def mock_limit_handler(request: Request, exc: MockLimitError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("mock_limit", str(exc), request_id, 409), request_id)
+
+
+@app.exception_handler(ExampleLimitError)
+async def example_limit_handler(request: Request, exc: ExampleLimitError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("example_limit", str(exc), request_id, 409), request_id)
+
+
+@app.exception_handler(InvalidAuthorizationError)
+async def invalid_authorization_handler(request: Request, exc: InvalidAuthorizationError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("invalid_authorization", str(exc), request_id, 422), request_id)
+
+
 @app.exception_handler(UserAlreadyExistsError)
 async def user_already_exists_handler(request: Request, exc: UserAlreadyExistsError):
     request_id = get_request_id(request)
@@ -319,6 +437,14 @@ async def user_already_exists_handler(request: Request, exc: UserAlreadyExistsEr
 async def username_already_exists_handler(request: Request, exc: UsernameAlreadyExistsError):
     request_id = get_request_id(request)
     return attach_request_id(build_error_response("username_already_exists", str(exc), request_id, 409), request_id)
+
+
+@app.exception_handler(TooManyAttemptsError)
+async def too_many_attempts_handler(request: Request, exc: TooManyAttemptsError):
+    request_id = get_request_id(request)
+    response = build_error_response("too_many_attempts", str(exc), request_id, 429)
+    response.headers["Retry-After"] = str(exc.retry_after)
+    return attach_request_id(response, request_id)
 
 
 @app.exception_handler(InvalidCredentialsError)
@@ -378,7 +504,16 @@ async def request_not_found_handler(request: Request, exc: RequestNotFoundError)
 @app.exception_handler(RequestExecutionError)
 async def request_execution_error_handler(request: Request, exc: RequestExecutionError):
     request_id = get_request_id(request)
-    return attach_request_id(build_error_response("request_execution_error", str(exc), request_id, 400), request_id)
+    response = build_error_response("request_execution_error", str(exc), request_id, 400)
+    logs = getattr(exc, "console_logs", None)
+    if logs:
+        content = json.loads(response.body)
+        content["error"]["details"] = {
+            "console_logs": [log.model_dump(mode="json") for log in logs],
+            "duration_ms": round(getattr(exc, "duration_ms", 0.0) or 0.0, 1),
+        }
+        response = JSONResponse(status_code=400, content=content)
+    return attach_request_id(response, request_id)
 
 
 @app.exception_handler(CollectionNotFoundError)
@@ -458,3 +593,18 @@ def health_check(request: Request) -> dict[str, str]:
 @app.get("/ready")
 def readiness_check(request: Request) -> dict[str, str]:
     return build_success_response({"status": "ready"}, request_id=get_request_id(request), message="Ready.", status_code=200)
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def frontend_app(full_path: str):
+    """Serve the built single-page app: real files from frontend/dist, index.html for app routes."""
+    if full_path.startswith(("api/", "docs", "redoc", "openapi.json")):
+        raise HTTPException(status_code=404, detail="Not found.")
+    index = FRONTEND_DIST / "index.html"
+    if not index.is_file():
+        raise HTTPException(status_code=404, detail="Frontend not built. Run: cd frontend && npm run build")
+    candidate = (FRONTEND_DIST / full_path).resolve()
+    if full_path and candidate.is_file() and candidate.is_relative_to(FRONTEND_DIST):
+        headers = {"Cache-Control": "public, max-age=31536000, immutable"} if full_path.startswith("assets/") else None
+        return FileResponse(candidate, headers=headers)
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})

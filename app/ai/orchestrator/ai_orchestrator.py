@@ -14,6 +14,9 @@ from app.ai.tools.implementations import (
     GenerateDocumentationTool,
     SearchCollectionsTool,
     SearchRequestsTool,
+    GetCurrentRequestTool,
+    GetCurrentResponseTool,
+    ExecuteCurrentRequestTool,
 )
 from app.ai.tools.registry import ToolRegistry
 from app.models.user import User
@@ -21,6 +24,7 @@ from app.schemas.ai import AIChatResponse, AIToolResponse, AIDocumentRequest, AI
 from app.services.collection_service import CollectionService
 from app.services.environment_service import EnvironmentService
 from app.services.request_service import RequestService
+from app.services.execution_service import ExecutionService
 from app.core.config import get_settings
 from app.ai.orchestrator.task_classifier import AITask, TaskClassifier
 
@@ -38,12 +42,16 @@ class AIOrchestrator:
         self.request_service = RequestService(db)
         self.collection_service = CollectionService(db)
         self.environment_service = EnvironmentService(db)
+        self.execution_service = ExecutionService(db)
         self.registry.register(SearchRequestsTool(self.request_service))
         self.registry.register(SearchCollectionsTool(self.collection_service))
         self.registry.register(GenerateDocumentationTool())
         self.registry.register(GenerateCodeTool())
         self.registry.register(ExplainResponseTool())
         self.registry.register(EnvironmentLookupTool(self.environment_service))
+        self.registry.register(GetCurrentRequestTool())
+        self.registry.register(GetCurrentResponseTool())
+        self.registry.register(ExecuteCurrentRequestTool(self.execution_service))
 
     def generate_request(self, user: User, prompt: str) -> AIGenerateRequestResponse:
         text = prompt.lower()
@@ -102,14 +110,18 @@ class AIOrchestrator:
             return {"key": key, "value": None}
         return {"key": key, "value": raw.get("value") if isinstance(raw, dict) else raw}
 
-    def chat(self, user: User, message: str, context_request_id: UUID | None = None, context_collection_id: UUID | None = None, context_environment_id: UUID | None = None, task: str | None = None, input_size: int = 0, is_openapi: bool = False) -> AIChatResponse:
+    def chat(self, user: User, message: str, context_request_id: UUID | None = None, context_collection_id: UUID | None = None, context_environment_id: UUID | None = None, task: str | None = None, input_size: int = 0, is_openapi: bool = False, history: list[dict] = None, agent_type: str = "forge") -> AIChatResponse:
         context = self.context_builder.build(user, request_id=context_request_id, collection_id=context_collection_id, environment_id=context_environment_id)
         user_prompt = self.prompts.build_user_prompt(message, context)
+        
+        if history:
+            history_str = "\n".join([f"{msg['role']}: {msg['content']}" for msg in history])
+            user_prompt = f"Previous conversation history:\n{history_str}\n\nUser's current message:\n{user_prompt}"
         classification = self.classifier.classify(message, task=task, input_size=input_size, is_openapi=is_openapi)
         selected_task = AITask.REASONING if classification.confidence < 0.7 else classification.task
         model = {AITask.REASONING: self.settings.ai_chat_model, AITask.LARGE_CONTEXT: self.settings.ai_large_context_model, AITask.FAST: self.settings.ai_fast_model}[selected_task]
         provider = self.provider if getattr(self.provider, "model", None) == model else build_provider(self.settings.ai_provider, model)
-        reply = provider.generate(self.prompts.system_prompt(), user_prompt)
+        reply = provider.generate(self.prompts.system_prompt(agent_type), user_prompt)
         tools: list[AIToolResponse] = []
         if any(keyword in message.lower() for keyword in ("generate", "create", "login")) or reply.startswith("tool:generate_request"):
             generated = self.generate_request(user, message)

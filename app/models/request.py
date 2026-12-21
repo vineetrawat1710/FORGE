@@ -2,7 +2,8 @@ import uuid
 from datetime import datetime, timezone
 from enum import Enum
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -26,6 +27,8 @@ class BodyType(str, Enum):
     FORM = "form"
     MULTIPART = "multipart"
     XML = "xml"
+    GRAPHQL = "graphql"  # {"query", "variables"} as JSON text
+    BINARY = "binary"    # one file: {"name", "type", "size", "data" (base64)}
 
 
 class AuthorizationType(str, Enum):
@@ -33,6 +36,10 @@ class AuthorizationType(str, Enum):
     BEARER = "bearer"
     BASIC = "basic"
     API_KEY = "api_key"
+    INHERIT = "inherit"  # use the collection's auth (Postman: "Inherit auth from parent")
+    OAUTH2 = "oauth2"    # access token (+ how to get one) in options
+    DIGEST = "digest"    # username/password, challenge-response
+    AWS_V4 = "awsv4"     # AWS Signature Version 4; keys and scope in options
 
 
 class Request(Base):
@@ -52,6 +59,9 @@ class Request(Base):
     follow_redirects: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     verify_ssl: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     is_favorite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Postman-style scripts (JavaScript), run in the sandbox in app/scripting.
+    pre_request_script: Mapped[str | None] = mapped_column(Text, nullable=True)
+    test_script: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=lambda: datetime.now(timezone.utc),
@@ -67,6 +77,7 @@ class Request(Base):
     headers = relationship("RequestHeader", cascade="all, delete-orphan", passive_deletes=True)
     query_parameters = relationship("RequestQueryParameter", cascade="all, delete-orphan", passive_deletes=True)
     authorization = relationship("RequestAuthorization", uselist=False, cascade="all, delete-orphan", passive_deletes=True)
+    examples = relationship("RequestExample", cascade="all, delete-orphan", passive_deletes=True, order_by="RequestExample.created_at")
 
 
 class RequestHeader(Base):
@@ -105,6 +116,8 @@ class RequestAuthorization(Base):
     api_key_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     api_key_value: Mapped[str | None] = mapped_column(String(4096), nullable=True)
     api_key_in: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # extra settings for oauth2 / awsv4 (see app/utils/auth_fields.py for the keys)
+    options: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
 
 
 class RequestExecutionHistory(Base):
@@ -124,3 +137,21 @@ class RequestExecutionHistory(Base):
         nullable=False,
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class RequestExample(Base):
+    """A saved response for a request (Postman "examples"): documents what the API returns."""
+    __tablename__ = "request_examples"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4, index=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("requests.id", ondelete="CASCADE"), index=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    status_code: Mapped[int | None] = mapped_column(nullable=True)
+    reason_phrase: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    response_headers: Mapped[list | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)  # [{"key", "value"}]
+    response_body: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # the request as it was sent: method, url, headers, query_parameters, body_type, body (no file contents)
+    request_snapshot: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), onupdate=lambda: datetime.now(timezone.utc), nullable=False)

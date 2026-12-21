@@ -1,4 +1,5 @@
 import { ArrowLeft, Play, Plus, Clock3, Trash2 } from 'lucide-react'
+import { confirmDialog } from './ConfirmDialog'
 import { useEffect, useState, useMemo } from 'react'
 import { api } from '../../api'
 import type { EnvironmentSummary, ExecutionResult } from '../../types/api'
@@ -39,9 +40,10 @@ type ExecutionDetailViewProps = {
   onBack: () => void
   onOpenAsNewRequest: (snapshot: any) => void
   onReplay: (snapshot: any, envId: string | null) => void
+  onDeleted?: () => void
 }
 
-export function ExecutionDetailView({ historyId, environments, onBack, onOpenAsNewRequest, onReplay }: ExecutionDetailViewProps) {
+export function ExecutionDetailView({ historyId, environments, onBack, onOpenAsNewRequest, onReplay, onDeleted }: ExecutionDetailViewProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [data, setData] = useState<any>(null)
@@ -121,14 +123,27 @@ export function ExecutionDetailView({ historyId, environments, onBack, onOpenAsN
   
   const envName = (environments || []).find(e => e.id === data.environment_id)?.name || 'No Environment'
 
-  const handleReplay = () => {
+  const handleDelete = async () => {
+    const ok = await confirmDialog({
+      title: 'Delete this run?',
+      message: `${req?.method || ''} ${req?.url || ''}${data.status_code ? ` → ${data.status_code}` : ''}\n\nThe saved request is not affected. This cannot be undone.`,
+      confirmLabel: 'Delete run',
+    })
+    if (!ok) return
+    try {
+      await api.history.remove(historyId)
+      ;(onDeleted || onBack)()
+    } catch (err: any) { setError(err.message || 'Could not delete the run.') }
+  }
+
+  const handleReplay = async () => {
     if (data.environment_id && !(environments || []).find(e => e.id === data.environment_id)) {
       alert(`Warning: The environment used for this execution no longer exists. Please select a valid environment from the top navigation before replaying, or open as a new request.`)
       return
     }
     const env = (environments || []).find(e => e.id === data.environment_id)
     if (env && env.name.toLowerCase().includes('prod')) {
-      if (!confirm(`You are about to replay a request against a Production environment (${env.name}). Are you sure?`)) {
+      if (!(await confirmDialog({ title: 'Replay against Production?', message: `This sends the request to the "${env.name}" environment again.`, confirmLabel: 'Replay', danger: true }))) {
         return
       }
     }
@@ -161,10 +176,13 @@ export function ExecutionDetailView({ historyId, environments, onBack, onOpenAsN
           </button>
         
         <div style={{ display: 'flex', gap: '12px' }}>
-          <button style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', background: 'transparent', border: '1px solid var(--success-dark, #2b5f3a)', borderRadius: '6px', fontSize: '13px', color: 'var(--success-dark, #2b5f3a)', cursor: 'pointer', fontWeight: 600 }} onClick={() => onOpenAsNewRequest(req)}>
+          <button title="Delete this run" style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', background: 'transparent', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '13px', color: '#e05a5a', cursor: 'pointer', fontWeight: 600 }} onClick={handleDelete}>
+            <Trash2 size={14} /> Delete
+          </button>
+          <button style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 12px', background: 'transparent', border: '1px solid var(--accent)', borderRadius: '6px', fontSize: '13px', color: 'var(--accent)', cursor: 'pointer', fontWeight: 600 }} onClick={() => onOpenAsNewRequest(req)}>
             <Plus size={14} /> Open as new request
           </button>
-          <button style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 16px', background: 'var(--success-dark, #2b5f3a)', border: 'none', borderRadius: '6px', fontSize: '13px', color: '#fff', cursor: 'pointer', fontWeight: 600 }} onClick={handleReplay}>
+          <button style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 16px', background: 'var(--accent-solid)', border: 'none', borderRadius: '6px', fontSize: '13px', color: '#fff', cursor: 'pointer', fontWeight: 600 }} onClick={handleReplay}>
             <Play size={14} fill="currentColor" /> Replay
           </button>
         </div>

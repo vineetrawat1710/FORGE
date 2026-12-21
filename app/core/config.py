@@ -25,13 +25,17 @@ class Settings(BaseSettings):
     request_timeout_seconds: int = Field(...)
     max_redirects: int = Field(default=5)
     log_level: str = Field(default="INFO")
+    rate_limit_enabled: bool = Field(default=True, description="Per-IP / per-user request limits (in-memory, per process).")
+    enable_docs: bool | None = Field(default=None, description="Serve /docs and /redoc. Defaults to off in production.")
     ai_provider: str = Field(default="local")
     ai_model: str = Field(default="local-sim")
     ai_chat_model: str = Field(default="openai/gpt-oss-120b")
     ai_large_context_model: str = Field(default="moonshotai/kimi-k2-instruct")
     ai_fast_model: str = Field(default="llama-3.3-70b-versatile")
     ai_temperature: float = Field(default=0.2, ge=0.0, le=2.0)
-    ai_max_tokens: int = Field(default=1024, gt=0)
+    ai_max_tokens: int = Field(default=2048, gt=0)
+    ai_agent_max_steps: int = Field(default=6, ge=2, le=10)
+    ai_agent_timeout_seconds: int = Field(default=180, gt=0)
     ai_timeout_seconds: int = Field(default=30, gt=0)
     ai_retries: int = Field(default=2, ge=0)
     groq_api_key: str | None = Field(default=None)
@@ -127,6 +131,31 @@ class Settings(BaseSettings):
         if self.allow_localhost_targets is not None:
             return bool(self.allow_localhost_targets)
         return (self.environment or "").lower() == "development"
+
+    def is_production(self) -> bool:
+        return (self.environment or "").lower() == "production"
+
+    def docs_enabled(self) -> bool:
+        return self.enable_docs if self.enable_docs is not None else not self.is_production()
+
+    def production_problems(self) -> list[str]:
+        """Settings that are unsafe for a public deployment. Startup refuses to run with any of them."""
+        if not self.is_production():
+            return []
+        problems = []
+        if self.secret_key == self.refresh_secret_key:
+            problems.append("SECRET_KEY and REFRESH_SECRET_KEY must be different.")
+        for name in ("secret_key", "refresh_secret_key"):
+            value = getattr(self, name)
+            if len(set(value)) < 10 or any(w in value.lower() for w in ("change", "secret", "example", "dev")):
+                problems.append(f"{name.upper()} looks like a placeholder: use a long random value (python -c \"import secrets; print(secrets.token_urlsafe(48))\").")
+        if any(h in self.cors_origins for h in ("localhost", "127.0.0.1")):
+            problems.append("CORS_ORIGINS contains localhost: set it to your real site origin.")
+        if self.allow_localhost_targets:
+            problems.append("ALLOW_LOCALHOST_TARGETS=true lets users reach your server's internal network: unset it in production.")
+        if self.database_url.startswith("sqlite"):
+            problems.append("DATABASE_URL is SQLite: use PostgreSQL in production.")
+        return problems
 
     @field_validator("groq_api_key", "groq_base_url", mode="before")
     @classmethod

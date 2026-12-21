@@ -7,11 +7,19 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.import_export import ExportResponse, ImportSummary
+from app.schemas.import_export import ExportResponse, ImportSummary, PostmanPreviewResponse
 from app.schemas.user import UserResponse
 from app.services.import_export_service import ImportExportService
 
 router = APIRouter(prefix="/api/v1", tags=["import-export"])
+
+@router.post("/import/postman/preview", response_model=PostmanPreviewResponse)
+def import_postman_preview(
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    content: str = Body(...),
+) -> PostmanPreviewResponse:
+    return ImportExportService(db).import_postman_preview(current_user, content)
 
 
 @router.post("/import/postman", response_model=ImportSummary, status_code=status.HTTP_201_CREATED)
@@ -20,8 +28,14 @@ def import_postman(
     db: Session = Depends(get_db),
     content: str = Body(...),
     collection_name: str | None = Body(default=None),
+    collection_id: UUID | None = Body(default=None),
 ) -> ImportSummary:
-    return ImportExportService(db).import_postman(current_user, content, collection_name=collection_name)
+    return ImportExportService(db).import_postman(
+        current_user, 
+        content, 
+        collection_name=collection_name, 
+        collection_id=collection_id
+    )
 
 
 @router.post("/import/openapi", response_model=ImportSummary, status_code=status.HTTP_201_CREATED)
@@ -32,6 +46,15 @@ def import_openapi(
     collection_name: str | None = Body(default=None),
 ) -> ImportSummary:
     return ImportExportService(db).import_openapi(current_user, content, collection_name=collection_name)
+
+
+@router.post("/import/curl/parse")
+def parse_curl(
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    content: str = Body(..., embed=True, max_length=100_000),
+) -> dict:
+    return ImportExportService(db).parse_curl(current_user, content)
 
 
 @router.post("/import/curl", response_model=ImportSummary, status_code=status.HTTP_201_CREATED)

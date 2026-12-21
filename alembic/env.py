@@ -10,6 +10,7 @@ from app.core.database import Base
 from app.models.user import User
 from app.models.environment import Environment
 from app.models.request import Request, RequestHeader, RequestQueryParameter, RequestAuthorization, RequestExecutionHistory
+from app.models.ai import AIConversation, AIMessage
 
 config = context.config
 

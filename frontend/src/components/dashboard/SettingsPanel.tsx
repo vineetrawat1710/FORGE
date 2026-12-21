@@ -1,0 +1,191 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Download, Keyboard, LogOut, Database, SlidersHorizontal, Send, User } from 'lucide-react'
+import { openCookies } from './CookiesModal'
+import { api } from '../../api'
+import { usePrefs } from '../../prefs'
+import type { CollectionSummary } from '../../types/api'
+import { ImportModal } from './ImportModal'
+import { confirmDialog } from './ConfirmDialog'
+
+type Section = 'general' | 'requests' | 'account' | 'data' | 'shortcuts'
+const SECTIONS: { key: Section; label: string; icon: typeof User }[] = [
+  { key: 'general', label: 'General', icon: SlidersHorizontal },
+  { key: 'requests', label: 'Requests', icon: Send },
+  { key: 'account', label: 'Account', icon: User },
+  { key: 'data', label: 'Data', icon: Database },
+  { key: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
+]
+
+function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+  return <div className="settings-row"><div><strong>{title}</strong>{hint && <span>{hint}</span>}</div><div className="settings-control">{children}</div></div>
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} className={`settings-toggle ${checked ? 'on' : ''}`} onClick={() => onChange(!checked)}><i /></button>
+}
+
+function download(name: string, data: unknown) {
+  const blob = new Blob([typeof data === 'string' ? data : JSON.stringify(data, null, 2)], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const a = Object.assign(document.createElement('a'), { href: url, download: name })
+  a.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function SettingsPanel({ collections, onRefresh, onLogout, onAccountDeleted, initialSection = 'general' }: { collections: CollectionSummary[]; onRefresh: () => void; onLogout: () => void; onAccountDeleted: () => void; initialSection?: string }) {
+  const [section, setSection] = useState<Section>((SECTIONS.some(x => x.key === initialSection) ? initialSection : 'general') as Section)
+  useEffect(() => { if (SECTIONS.some(x => x.key === initialSection)) setSection(initialSection as Section) }, [initialSection])
+  const [prefs, setPrefs] = usePrefs()
+  const [me, setMe] = useState<{ email: string; username: string; created_at?: string } | null>(null)
+  const [username, setUsername] = useState('')
+  const [pw, setPw] = useState({ current: '', next: '', again: '' })
+  const [deletePw, setDeletePw] = useState('')
+  const [notice, setNotice] = useState<{ kind: 'ok' | 'error'; text: string; where: string } | null>(null)
+  const [busy, setBusy] = useState('')
+  const [importOpen, setImportOpen] = useState(false)
+
+  useEffect(() => { api.auth.me().then(user => { setMe(user); setUsername(user.username) }).catch(() => {}) }, [])
+  useEffect(() => { setNotice(null) }, [section])
+
+  const run = async (where: string, action: () => Promise<string>) => {
+    setBusy(where); setNotice(null)
+    try { setNotice({ kind: 'ok', text: await action(), where }) }
+    catch (error) { setNotice({ kind: 'error', text: error instanceof Error ? error.message : 'Something went wrong.', where }) }
+    finally { setBusy('') }
+  }
+  const note = (where: string) => notice && notice.where === where ? <p className={`settings-notice ${notice.kind}`} role="status">{notice.text}</p> : null
+
+  const pwProblem = pw.next && pw.next.length < 8 ? 'At least 8 characters.'
+    : pw.next && !(/[A-Z]/.test(pw.next) && /[a-z]/.test(pw.next) && /\d/.test(pw.next) && /[^A-Za-z0-9]/.test(pw.next)) ? 'Use upper and lower case letters, a number and a symbol.'
+    : pw.again && pw.again !== pw.next ? 'The two new passwords do not match.' : ''
+
+  return <section className="settings-panel">
+    <header className="settings-head"><h1>Settings</h1><p>Preferences are kept in this browser. Account changes apply everywhere.</p></header>
+    <div className="settings-layout">
+      <nav className="settings-nav" aria-label="Settings sections">
+        {SECTIONS.map(({ key, label, icon: Icon }) => <button key={key} className={section === key ? 'active' : ''} onClick={() => setSection(key)}><Icon size={15} />{label}</button>)}
+      </nav>
+
+      <div className="settings-body">
+        {section === 'general' && <>
+          <h2>General</h2>
+          <Row title="Theme" hint="Also in the profile menu.">
+            <div className="settings-segmented">
+              {(['light', 'dark'] as const).map(theme => <button key={theme} className={prefs.theme === theme ? 'active' : ''} onClick={() => setPrefs({ theme })}>{theme === 'light' ? 'Light' : 'Dark'}</button>)}
+            </div>
+          </Row>
+          <Row title="Save when sending" hint="Send also saves the request, so the runner and the assistant use what you sent. New requests are named after their URL path.">
+            <Toggle label="Save when sending" checked={prefs.autoSaveOnSend} onChange={autoSaveOnSend => setPrefs({ autoSaveOnSend })} />
+          </Row>
+          <Row title="Ask before closing unsaved tabs" hint="Closing a tab with changes asks first.">
+            <Toggle label="Ask before closing unsaved tabs" checked={prefs.confirmCloseUnsaved} onChange={confirmCloseUnsaved => setPrefs({ confirmCloseUnsaved })} />
+          </Row>
+        </>}
+
+        {section === 'requests' && <>
+          <h2>Requests</h2>
+          <p className="settings-intro">Defaults for new requests. Each request can still change them in its Settings tab.</p>
+          <Row title="Timeout" hint="How long to wait for a response, in seconds (1–300).">
+            <input className="settings-input narrow" type="number" min={1} max={300} value={prefs.timeout} onChange={event => setPrefs({ timeout: Math.min(300, Math.max(1, Number(event.target.value) || 30)) })} />
+          </Row>
+          <Row title="Follow redirects" hint="Follow 3xx responses automatically.">
+            <Toggle label="Follow redirects" checked={prefs.followRedirects} onChange={followRedirects => setPrefs({ followRedirects })} />
+          </Row>
+          <Row title="Verify SSL certificates" hint="Turn off only for test servers with self-signed certificates.">
+            <Toggle label="Verify SSL certificates" checked={prefs.verifySsl} onChange={verifySsl => setPrefs({ verifySsl })} />
+          </Row>
+          <Row title="Cookie jar" hint="Keep cookies servers set and send them back on later requests to the same site, like a browser. Off: nothing is sent or saved.">
+            <Toggle label="Cookie jar" checked={prefs.useCookieJar} onChange={useCookieJar => setPrefs({ useCookieJar })} />
+            <button className="outline-button" onClick={() => openCookies()}>Manage cookies</button>
+          </Row>
+        </>}
+
+        {section === 'account' && <>
+          <h2>Account</h2>
+          <Row title="Email" hint={me?.created_at ? `Member since ${new Date(me.created_at).toLocaleDateString()}` : undefined}><span className="settings-value">{me?.email || '…'}</span></Row>
+          <form className="settings-block" onSubmit={event => { event.preventDefault(); run('username', async () => { const user = await api.auth.updateMe({ username }); setMe(m => m && { ...m, username: user.username }); return 'Username updated.' }) }}>
+            <Row title="Username" hint="3–20 letters, numbers or underscores.">
+              <input className="settings-input" value={username} onChange={event => setUsername(event.target.value)} maxLength={20} aria-label="Username" />
+              <button className="outline-button" disabled={!me || username.trim() === me.username || busy === 'username'}>Save</button>
+            </Row>
+            {note('username')}
+          </form>
+
+          <form className="settings-block" onSubmit={event => {
+            event.preventDefault()
+            run('password', async () => { await api.auth.changePassword({ current_password: pw.current, new_password: pw.next }); setPw({ current: '', next: '', again: '' }); return 'Password changed.' })
+          }}>
+            <h3>Change password</h3>
+            <div className="settings-fields">
+              <label>Current password<input className="settings-input" type="password" autoComplete="current-password" value={pw.current} onChange={event => setPw({ ...pw, current: event.target.value })} /></label>
+              <label>New password<input className="settings-input" type="password" autoComplete="new-password" value={pw.next} onChange={event => setPw({ ...pw, next: event.target.value })} /></label>
+              <label>Repeat new password<input className="settings-input" type="password" autoComplete="new-password" value={pw.again} onChange={event => setPw({ ...pw, again: event.target.value })} /></label>
+            </div>
+            {pwProblem && <p className="settings-notice error">{pwProblem}</p>}
+            <button className="outline-button" disabled={!pw.current || !pw.next || pw.next !== pw.again || !!pwProblem || busy === 'password'}>Change password</button>
+            {note('password')}
+          </form>
+
+          <div className="settings-block">
+            <Row title="Log out" hint="Logs you out in this browser."><button className="outline-button" onClick={onLogout}><LogOut size={14} /> Log out</button></Row>
+          </div>
+
+          <form className="settings-block settings-danger" onSubmit={async event => {
+            event.preventDefault()
+            const ok = await confirmDialog({ title: 'Delete your account?', message: 'Your requests, collections, environments, history and AI conversations are deleted for good. This cannot be undone.', confirmLabel: 'Delete account', danger: true })
+            if (!ok) return
+            run('delete', async () => { await api.auth.deleteAccount({ password: deletePw }); onAccountDeleted(); return 'Account deleted.' })
+          }}>
+            <h3>Delete account</h3>
+            <p>Deletes your account and everything in it. Export collections you want to keep first.</p>
+            <div className="settings-inline">
+              <input className="settings-input" type="password" placeholder="Your password" autoComplete="current-password" value={deletePw} onChange={event => setDeletePw(event.target.value)} aria-label="Password to confirm deletion" />
+              <button className="danger-button" disabled={!deletePw || busy === 'delete'}>Delete account</button>
+            </div>
+            {note('delete')}
+          </form>
+        </>}
+
+        {section === 'data' && <>
+          <h2>Data</h2>
+          <Row title="Import" hint="A Postman collection, an OpenAPI document or a cURL command."><button className="outline-button" onClick={() => setImportOpen(true)}>Import…</button></Row>
+          <div className="settings-block">
+            <h3>Export collections</h3>
+            <p>Postman v2.1 format, so you can open them in Postman or import them back here.</p>
+            {collections.length ? <ul className="settings-list">
+              {collections.map(col => <li key={col.id}>
+                <span>{col.name}</span>
+                <button className="quiet-button" disabled={busy === `export-${col.id}`} onClick={() => run(`export-${col.id}`, async () => {
+                  const result = await api.exports.postman(col.id)
+                  download(result?.filename || `${col.name.replace(/[^\w.-]+/g, '_')}.postman_collection.json`, result?.content ?? result)
+                  return `Exported ${col.name}.`
+                })}><Download size={13} /> Export</button>
+              </li>)}
+            </ul> : <p className="settings-empty">No collections yet.</p>}
+            {notice?.where.startsWith('export-') && note(notice.where)}
+          </div>
+          <div className="settings-block">
+            <Row title="Clear history" hint="Removes every request in History. Saved requests are not touched.">
+              <button className="danger-button" disabled={busy === 'history'} onClick={async () => {
+                const ok = await confirmDialog({ title: 'Clear all history?', message: 'Every entry in History is deleted. Saved requests and collections stay.', confirmLabel: 'Clear history', danger: true })
+                if (ok) run('history', async () => { const r = await api.history.clear(); return `Deleted ${r?.deleted ?? 0} history entries.` })
+              }}>Clear history</button>
+            </Row>
+            {note('history')}
+          </div>
+        </>}
+
+        {section === 'shortcuts' && <>
+          <h2>Keyboard shortcuts</h2>
+          <ul className="settings-shortcuts">
+            {[['Send the request', 'Ctrl', 'Enter'], ['Save the request', 'Ctrl', 'S'], ['Search requests', 'Ctrl', 'K'], ['Close a menu or dialog', 'Esc'], ['Import from the cURL box', 'Ctrl', 'Enter']].map(([label, ...keys]) => (
+              <li key={label}><span>{label}</span><span>{keys.map(k => <kbd key={k}>{k}</kbd>)}</span></li>
+            ))}
+          </ul>
+          <p className="settings-intro">On a Mac, use ⌘ instead of Ctrl.</p>
+        </>}
+      </div>
+    </div>
+    <ImportModal isOpen={importOpen} onClose={() => setImportOpen(false)} onSuccess={() => { setImportOpen(false); onRefresh() }} collections={collections} />
+  </section>
+}

@@ -1,6 +1,9 @@
+import re
 from datetime import datetime
 from uuid import UUID
 
+from app.models.request import AuthorizationType
+from app.schemas.request import RequestAuthorizationBase
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -10,6 +13,40 @@ def _trim(value: str | None) -> str | None:
     return value
 
 
+class CollectionVariable(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    key: str = Field(..., min_length=1, max_length=255)
+    value: str = Field(default="", max_length=10_000)
+    enabled: bool = True
+
+    @field_validator("key", mode="before")
+    @classmethod
+    def clean_key(cls, value):
+        value = _trim(value)
+        if value and not re.fullmatch(r"[A-Za-z0-9_]+", value):
+            raise ValueError("Variable names can use letters, numbers and underscores only.")
+        return value
+
+
+class CollectionAuth(RequestAuthorizationBase):
+    @field_validator("type")
+    @classmethod
+    def no_inherit(cls, value):
+        if value == AuthorizationType.INHERIT:
+            raise ValueError("A collection cannot inherit auth.")
+        return value
+
+
+def _unique_variables(value: list[CollectionVariable] | None) -> list[CollectionVariable] | None:
+    if value is None:
+        return value
+    seen: dict[str, CollectionVariable] = {}
+    for item in value:
+        seen[item.key] = item  # the last one wins, like the editor shows
+    return list(seen.values())
+
+
 class CollectionBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -17,6 +54,13 @@ class CollectionBase(BaseModel):
     description: str | None = Field(default=None, max_length=255)
     is_favorite: bool = False
     tags: list[str] = Field(default_factory=list)
+    auth: CollectionAuth | None = None
+    variables: list[CollectionVariable] = Field(default_factory=list, max_length=200)
+
+    @field_validator("variables")
+    @classmethod
+    def unique_variables(cls, value):
+        return _unique_variables(value)
 
     @field_validator("name", "description", mode="before")
     @classmethod
@@ -47,6 +91,13 @@ class CollectionUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=255)
     is_favorite: bool | None = None
     tags: list[str] | None = None
+    auth: CollectionAuth | None = None
+    variables: list[CollectionVariable] | None = Field(default=None, max_length=200)
+
+    @field_validator("variables")
+    @classmethod
+    def unique_variables(cls, value):
+        return _unique_variables(value)
 
     @field_validator("name", "description", mode="before")
     @classmethod
@@ -87,3 +138,10 @@ class CollectionResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     tags: list[CollectionTagResponse] = Field(default_factory=list)
+    auth: dict | None = None
+    variables: list[dict] = Field(default_factory=list)
+
+    @field_validator("variables", mode="before")
+    @classmethod
+    def none_to_list(cls, value):
+        return value or []

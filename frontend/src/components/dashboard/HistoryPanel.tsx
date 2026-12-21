@@ -1,4 +1,5 @@
-import { Clock3, RefreshCw, Search, Filter, ExternalLink, ChevronLeft, ChevronRight, ChevronDown, X, FileText } from 'lucide-react'
+import { Clock3, RefreshCw, Search, Filter, ExternalLink, ChevronLeft, ChevronRight, ChevronDown, X, FileText, Trash2 } from 'lucide-react'
+import { confirmDialog } from './ConfirmDialog'
 import { useEffect, useState, useRef } from 'react'
 import { api } from '../../api'
 import type { EnvironmentSummary, CollectionSummary } from '../../types/api'
@@ -90,6 +91,41 @@ export function HistoryPanel({
   useEffect(() => {
     loadHistory()
   }, [search, methods, statusClasses, environmentId, collectionId, responseTime, dateRange, page])
+
+  const [clearOpen, setClearOpen] = useState(false)
+  const clearRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!clearOpen) return
+    const onDown = (e: MouseEvent) => { if (clearRef.current && !clearRef.current.contains(e.target as Node)) setClearOpen(false) }
+    document.addEventListener('mousedown', onDown)
+    return () => document.removeEventListener('mousedown', onDown)
+  }, [clearOpen])
+
+  const deleteItem = async (item: any) => {
+    const ok = await confirmDialog({
+      title: 'Delete this run?',
+      message: `${item.method} ${item.url}${item.status_code ? ` → ${item.status_code}` : ''}\n\nThe saved request is not affected. This cannot be undone.`,
+      confirmLabel: 'Delete run',
+    })
+    if (!ok) return
+    try {
+      await api.history.remove(item.id)
+      if (history.length === 1 && page > 1) setPage(page - 1)
+      else loadHistory()
+    } catch (err: any) { setError(err.message || 'Could not delete the run.') }
+  }
+
+  const clearHistory = async (failedOnly: boolean) => {
+    setClearOpen(false)
+    const ok = await confirmDialog(failedOnly
+      ? { title: 'Clear failed runs?', message: 'Deletes every run that failed or returned a 4xx/5xx status. Saved requests are not affected. This cannot be undone.', confirmLabel: 'Clear failed runs' }
+      : { title: 'Clear all history?', message: `Deletes all ${total} run${total === 1 ? '' : 's'} in your history. Saved requests are not affected. This cannot be undone.`, confirmLabel: 'Clear all' })
+    if (!ok) return
+    try {
+      await api.history.clear(failedOnly)
+      if (page !== 1) setPage(1); else loadHistory()
+    } catch (err: any) { setError(err.message || 'Could not clear history.') }
+  }
 
   const toggleMethod = (m: string) => setMethods(prev => prev.includes(m) ? prev.filter(x => x !== m) : [...prev, m])
   const toggleStatus = (s: string) => setStatusClasses(prev => prev.includes(s) ? prev.filter(x => x !== s) : [...prev, s])
@@ -212,6 +248,18 @@ export function HistoryPanel({
           <button className="icon-button" onClick={loadHistory} disabled={loading} style={{ padding: '4px' }}>
             <RefreshCw size={14} className={loading ? 'spinning' : ''}/>
           </button>
+          <div ref={clearRef} style={{ position: 'relative' }}>
+            <button onClick={() => setClearOpen(o => !o)} disabled={total === 0} title="Clear history"
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '6px 10px', borderRadius: '6px', border: '1px solid var(--border)', background: 'transparent', color: 'var(--text)', fontSize: '12.5px', cursor: total === 0 ? 'not-allowed' : 'pointer', opacity: total === 0 ? 0.5 : 1 }}>
+              <Trash2 size={13} /> Clear <ChevronDown size={13} />
+            </button>
+            {clearOpen && (
+              <div className="history-clear-menu" role="menu">
+                <button role="menuitem" onClick={() => clearHistory(true)}>Clear failed runs</button>
+                <button role="menuitem" className="danger" onClick={() => clearHistory(false)}>Clear all history</button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
       
@@ -254,21 +302,20 @@ export function HistoryPanel({
       {error && <div className="auth-error" style={{ marginBottom: '16px' }}>{error}</div>}
 
       <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-        {/* Table Header */}
-        <div style={{ display: 'grid', gridTemplateColumns: '60px 1fr 60px 80px 80px 100px 80px 100px 100px', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', borderTop: '1px solid var(--border)' }}>
-          <div>Method</div>
-          <div>URL</div>
-          <div>Status</div>
-          <div>Duration</div>
-          <div>Size</div>
-          <div>Environment</div>
-          <div style={{ textAlign: 'center' }}>Detail</div>
-          <div>Date &darr;</div>
-          <div>Time</div>
-        </div>
-
         {/* Table Body */}
         <div style={{ flex: 1, overflowY: 'auto' }}>
+          {/* Table Header: inside the scroller (sticky) so it always shares the rows' width, scrollbar or not */}
+          <div style={{ display: 'grid', gridTemplateColumns: '60px 1fr 60px 80px 80px 100px 80px 100px 100px', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: '12px', fontWeight: 600, color: 'var(--text-muted)', borderTop: '1px solid var(--border)', position: 'sticky', top: 0, zIndex: 1, background: 'var(--bg)' }}>
+            <div>Method</div>
+            <div>URL</div>
+            <div>Status</div>
+            <div>Duration</div>
+            <div>Size</div>
+            <div>Environment</div>
+            <div style={{ textAlign: 'center' }}>Actions</div>
+            <div>Date &darr;</div>
+            <div>Time</div>
+          </div>
           {loading && history.length === 0 ? (
             <div style={{ padding: '24px', fontSize: '13px', color: 'var(--text-muted)', textAlign: 'center' }}>Loading history...</div>
           ) : history.length === 0 ? (
@@ -293,15 +340,16 @@ export function HistoryPanel({
               const color = methodColor[item.method?.toLowerCase() || ''] || 'var(--text)'
               
               return (
-                <div key={idx} onClick={() => onSelect && onSelect(item.id)} style={{ display: 'grid', gridTemplateColumns: '60px 1fr 60px 80px 80px 100px 80px 100px 100px', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: '13px', alignItems: 'center', cursor: 'pointer' }} className="history-row">
+                <div key={item.id || idx} onClick={() => onSelect && onSelect(item.id)} style={{ display: 'grid', gridTemplateColumns: '60px 1fr 60px 80px 80px 100px 80px 100px 100px', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--border)', fontSize: '13px', alignItems: 'center', cursor: 'pointer' }} className="history-row">
                   <b style={{ color: color, fontSize: '11px', fontFamily: 'var(--font-mono, monospace)' }}>{item.method}</b>
                   <span style={{ fontFamily: 'var(--font-mono, monospace)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.url}</span>
                   <span style={{ color: success ? 'var(--syntax-get, #347043)' : (item.status_code ? 'var(--syntax-delete, #B34C3F)' : 'var(--text-muted)'), fontWeight: success ? 600 : 400 }}>{item.status_code || '--'}</span>
                   <span style={{ color: 'var(--text)' }}>{Math.round(item.duration_ms)} ms</span>
                   <span style={{ color: 'var(--text)' }}>{item.response_size != null ? `${(item.response_size / 1024).toFixed(1)} KB` : '--'}</span>
                   <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{envName}</span>
-                  <div style={{ display: 'flex', justifyContent: 'center' }}>
-                    <button className="icon-button" style={{ padding: '4px' }} onClick={(e) => { e.stopPropagation(); onSelect && onSelect(item.id) }}><FileText size={14} /></button>
+                  <div className="history-actions">
+                    <button className="icon-button" title="Open details" aria-label="Open details" style={{ padding: '4px' }} onClick={(e) => { e.stopPropagation(); onSelect && onSelect(item.id) }}><FileText size={14} /></button>
+                    <button className="icon-button history-delete" title="Delete run" aria-label="Delete run" style={{ padding: '4px' }} onClick={(e) => { e.stopPropagation(); deleteItem(item) }}><Trash2 size={14} /></button>
                   </div>
                   <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{dateStr}</span>
                   <span style={{ color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{timeStr}</span>

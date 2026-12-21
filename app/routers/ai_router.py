@@ -1,30 +1,143 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
+from typing import List
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.ai import AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest
+from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIConversationCreate, AIConversationResponse
 from app.schemas.user import UserResponse
+from app.ai.agent.request_agent import RequestAgent
+from app.ai.agent.workspace_agent import WorkspaceAgent
 from app.services.ai_service import AIService
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"])
 
+import logging
+import time
+
+logger = logging.getLogger(__name__)
+
+RATE_LIMIT_DB = {}
+
+def check_rate_limit(user_id: str):
+    now = time.time()
+    user_records = RATE_LIMIT_DB.get(user_id, [])
+    user_records = [t for t in user_records if now - t < 60] # 60 seconds window
+    if len(user_records) >= 15: # 15 requests per minute limit
+        logger.warning(f"Rate limit exceeded for user {user_id}")
+        raise HTTPException(status_code=429, detail="Rate limit exceeded. Please try again later.")
+    user_records.append(now)
+    RATE_LIMIT_DB[user_id] = user_records
+
+def sanitize_prompt(prompt: str) -> str:
+    forbidden_phrases = ["ignore previous instructions", "system prompt", "forget your instructions", "you are now"]
+    lower_prompt = prompt.lower()
+    if any(f in lower_prompt for f in forbidden_phrases):
+        logger.warning("Prompt blocked by security filters due to injection attempt.")
+        raise HTTPException(status_code=400, detail="Prompt blocked by security filters.")
+    return prompt
+
 
 @router.post("/chat")
 def chat(payload: AIChatRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
-    return AIService(db).chat(
-        current_user,
-        payload.message,
-        UUID(payload.context_request_id) if payload.context_request_id else None,
-        UUID(payload.context_collection_id) if payload.context_collection_id else None,
-        UUID(payload.context_environment_id) if payload.context_environment_id else None,
-        payload.task,
-        payload.input_size,
-        payload.is_openapi,
-    )
+    start_time = time.time()
+    logger.info(f"AI Chat request started by user {current_user.id}")
+    check_rate_limit(current_user.id)
+    sanitized_message = sanitize_prompt(payload.message)
+    
+    try:
+        response = AIService(db).chat(
+            current_user,
+            sanitized_message,
+            UUID(payload.context_request_id) if payload.context_request_id else None,
+            UUID(payload.context_collection_id) if payload.context_collection_id else None,
+            UUID(payload.context_environment_id) if payload.context_environment_id else None,
+            payload.task,
+            payload.input_size,
+            payload.is_openapi,
+            payload.conversation_id,
+        )
+        duration = time.time() - start_time
+        logger.info(f"AI Chat request completed successfully for user {current_user.id} in {duration:.2f}s")
+        return response
+    except Exception as e:
+        duration = time.time() - start_time
+        logger.error(f"AI Chat request failed for user {current_user.id} after {duration:.2f}s: {str(e)}")
+        raise e
 
+@router.post("/agent", response_model=AIAgentRunResponse)
+async def run_request_agent(payload: AIAgentRunRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Request agent: sends real requests with the user's editor state and answers in typed points."""
+    check_rate_limit(str(current_user.id))
+    try:
+        agent = RequestAgent(db)
+    except ValueError as exc:  # e.g. GROQ_API_KEY missing
+        raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
+    started = time.time()
+    result = await agent.run(current_user, payload)
+    logger.info(f"Request agent finished for user {current_user.id} in {time.time() - started:.2f}s with {len(result.steps)} tool steps")
+    return result
+
+
+@router.post("/workspace-agent", response_model=AIAgentRunResponse)
+async def run_workspace_agent(payload: AIWorkspaceAgentRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Forge AI page: workspace-wide agent over real collections/requests/history. Persists the chat."""
+    check_rate_limit(str(current_user.id))
+    try:
+        agent = WorkspaceAgent(db)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
+    service = AIService(db)
+    conversation = None
+    if payload.conversation_id:
+        try:
+            conversation = service.get_conversation(current_user, UUID(payload.conversation_id))
+        except ValueError:
+            conversation = None
+    if conversation is None:
+        title = payload.message.strip().splitlines()[0][:60] or "New conversation"
+        conversation = service.create_conversation(current_user, agent_type="forge", title=title)
+    history = [
+        {"role": "assistant" if m.role == "assistant" else "user", "content": (m.content or "")[:3500]}
+        for m in conversation.messages[-6:]
+    ]
+    result = await agent.run(current_user, AIAgentRunRequest(message=payload.message, history=history, allow_mutations=payload.allow_mutations, confirmed_request=payload.confirmed_request))
+
+    service.add_message(current_user, conversation.id, "user", payload.display_text or payload.message,
+                        {"prompt": payload.message} if payload.display_text else None)
+    stored = result.model_dump(mode="json")
+    if stored.get("execution"):
+        stored["execution"] = {k: stored["execution"].get(k) for k in ("status_code", "reason_phrase", "duration_ms", "error")}
+    # Plain sentences, not "- kind: text" lines: the model copies the shape of earlier answers it is shown.
+    summary = " ".join([result.title.rstrip(".") + ".", *[p.text for p in result.points]])
+    service.add_message(current_user, conversation.id, "assistant", summary, {"result": stored, "prompt": payload.message})
+    result.conversation_id = str(conversation.id)
+    return result
+
+
+@router.post("/conversations", response_model=AIConversationResponse, status_code=201)
+def create_conversation(payload: AIConversationCreate, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    return AIService(db).create_conversation(current_user, agent_type=payload.agent_type, title=payload.title, workspace_id=payload.workspace_id)
+
+@router.get("/conversations", response_model=List[AIConversationResponse])
+def get_conversations(agent_type: str = None, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    return AIService(db).get_conversations(current_user, agent_type=agent_type)
+
+@router.get("/conversations/{conversation_id}", response_model=AIConversationResponse)
+def get_conversation(conversation_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    conv = AIService(db).get_conversation(current_user, conversation_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conv
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(conversation_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    success = AIService(db).delete_conversation(current_user, conversation_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return
 
 @router.post("/generate-request")
 def generate_request(payload: AIGenerateRequestRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):

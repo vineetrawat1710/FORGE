@@ -4,8 +4,10 @@ from app.ai.context.context_builder import AIContext
 
 
 class PromptBuilder:
-    def system_prompt(self) -> str:
-        return "You are API Studio AI. Use tools. Never guess hidden data. Never expose secrets."
+    def system_prompt(self, agent_type: str = "forge") -> str:
+        if agent_type == "request":
+            return "You are the Forge Request Agent, a contextual assistant for the current API request. You can explain, debug, and suggest fixes for the current request. Use tools to execute if authorized. Never guess hidden data. Never expose secrets."
+        return "You are API Studio AI (Forge AI Workspace Agent). Use tools. Never guess hidden data. Never expose secrets."
 
     def tool_prompt(self) -> str:
         return "Choose one approved tool at a time and return structured output."

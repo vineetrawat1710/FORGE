@@ -1,13 +1,18 @@
 from uuid import UUID
 
+import json
+
 from fastapi import APIRouter, Depends, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
 from app.schemas.collection import CollectionCreate, CollectionResponse, CollectionUpdate
 from app.schemas.user import UserResponse
+from app.schemas.runner import CollectionRunRequest
 from app.services.collection_service import CollectionService
+from app.services.runner_service import CollectionRunner
 
 router = APIRouter(prefix="/api/v1/collections", tags=["collections"])
 
@@ -50,3 +55,23 @@ def favorite_collection(collection_id: UUID, current_user: UserResponse = Depend
 @router.delete("/{collection_id}/favorite", response_model=CollectionResponse)
 def unfavorite_collection(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> CollectionResponse:
     return CollectionService(db).set_favorite(current_user, collection_id, False)
+
+
+@router.post("/{collection_id}/run", summary="Run a collection (streams NDJSON events: start, result..., done)")
+async def run_collection(
+    collection_id: UUID,
+    payload: CollectionRunRequest,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> StreamingResponse:
+    runner = CollectionRunner(db)
+    planned = runner.plan(current_user, collection_id, payload)  # bad input fails here as a normal HTTP error
+
+    async def stream():
+        try:
+            async for event in runner.events(current_user, collection_id, payload, planned=planned):
+                yield json.dumps(event, default=str) + "\n"
+        except Exception:  # the status line is already sent: report the failure as a final event
+            yield json.dumps({"type": "error", "message": "The run failed unexpectedly."}) + "\n"
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.request import ExecutionHistoryPage, ExecutionHistoryResponse, ExecutionResponse, RequestCreate, RequestResponse, RequestUpdate
+from app.schemas.request import ExecutionHistoryPage, ExecutionHistoryResponse, ExecutionResponse, RequestCreate, RequestDraft, RequestResponse, RequestUpdate
 from app.schemas.user import UserResponse
 from app.services.request_service import RequestService
 from app.services.execution_service import ExecutionService
@@ -28,6 +28,16 @@ def create_request(
     db: Session = Depends(get_db),
 ) -> RequestResponse:
     return RequestService(db).create(current_user, payload)
+
+
+@router.post("/execute", response_model=ExecutionResponse)
+async def execute_draft(
+    payload: RequestDraft,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ExecutionResponse:
+    """Execute the editor's current state without saving it first (unsaved tabs, unsaved edits)."""
+    return await ExecutionService(db).execute_draft(current_user, payload)
 
 
 @router.get("/{request_id}", response_model=RequestResponse)
@@ -56,6 +66,16 @@ def delete_request(
     db: Session = Depends(get_db),
 ) -> None:
     RequestService(db).delete(current_user, request_id)
+
+
+@router.post("/{request_id}/duplicate", response_model=RequestResponse, status_code=status.HTTP_201_CREATED)
+def duplicate_request(
+    request_id: UUID,
+    payload: RequestUpdate | None = None,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> RequestResponse:
+    return RequestService(db).duplicate(current_user, request_id, payload)
 
 
 @router.post("/{request_id}/execute", response_model=ExecutionResponse)

@@ -2,9 +2,10 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import EnvironmentAccessDeniedError, EnvironmentNotFoundError, RequestNotFoundError
+from app.core.exceptions import EnvironmentAccessDeniedError, EnvironmentNotFoundError, InvalidAuthorizationError, RequestNotFoundError
+from app.utils.auth_fields import AWS_OPTIONS, OAUTH2_OPTIONS, auth_values
 from app.models.environment import Environment
-from app.models.request import AuthorizationType, BodyType, Request, RequestAuthorization, RequestHeader, RequestQueryParameter
+from app.models.request import AuthorizationType, BodyType, Request, RequestAuthorization, RequestExample, RequestHeader, RequestQueryParameter
 from app.models.user import User
 from app.repositories.request_repository import RequestRepository
 from app.schemas.request import (
@@ -51,22 +52,38 @@ class RequestService:
             return None
         if authorization.type == AuthorizationType.BEARER:
             if not authorization.token:
-                raise ValueError("Bearer token is required.")
+                raise InvalidAuthorizationError("Bearer token is required.")
             return RequestAuthorization(type=authorization.type.value, token=authorization.token)
         if authorization.type == AuthorizationType.BASIC:
             if not authorization.username or not authorization.password:
-                raise ValueError("Basic authentication requires username and password.")
+                raise InvalidAuthorizationError("Basic authentication requires username and password.")
             return RequestAuthorization(type=authorization.type.value, username=authorization.username, password=authorization.password)
         if authorization.type == AuthorizationType.API_KEY:
             if not authorization.api_key_name or not authorization.api_key_value or not authorization.api_key_in:
-                raise ValueError("API key authentication requires name, value, and location.")
+                raise InvalidAuthorizationError("API key authentication requires name, value, and location.")
             return RequestAuthorization(
                 type=authorization.type.value,
                 api_key_name=authorization.api_key_name,
                 api_key_value=authorization.api_key_value,
                 api_key_in=authorization.api_key_in,
             )
-        raise ValueError("Unsupported authorization type.")
+        if authorization.type == AuthorizationType.INHERIT:
+            return RequestAuthorization(type=authorization.type.value)
+        options = authorization.options or {}
+        if authorization.type == AuthorizationType.DIGEST:
+            if not authorization.username or not authorization.password:
+                raise InvalidAuthorizationError("Digest authentication requires username and password.")
+            return RequestAuthorization(type=authorization.type.value, username=authorization.username, password=authorization.password)
+        if authorization.type == AuthorizationType.OAUTH2:
+            # the token can come later ("Get new access token"), so saving without one is fine
+            kept = {k: v for k, v in options.items() if k in OAUTH2_OPTIONS}
+            return RequestAuthorization(type=authorization.type.value, token=authorization.token, options=kept or None)
+        if authorization.type == AuthorizationType.AWS_V4:
+            kept = {k: v for k, v in options.items() if k in AWS_OPTIONS}
+            if not kept.get("access_key") or not kept.get("secret_key"):
+                raise InvalidAuthorizationError("AWS Signature requires an access key and a secret key.")
+            return RequestAuthorization(type=authorization.type.value, options=kept)
+        raise InvalidAuthorizationError("Unsupported authorization type.")
 
     def _to_response(self, request: Request) -> RequestResponse:
         headers = [RequestHeaderResponse.model_validate(header) for header in request.headers]
@@ -91,6 +108,8 @@ class RequestService:
             follow_redirects=request.follow_redirects,
             verify_ssl=request.verify_ssl,
             is_favorite=request.is_favorite,
+            pre_request_script=request.pre_request_script,
+            test_script=request.test_script,
             created_at=request.created_at,
             updated_at=request.updated_at,
             headers=headers,
@@ -114,6 +133,8 @@ class RequestService:
             follow_redirects=payload.follow_redirects,
             verify_ssl=payload.verify_ssl,
             is_favorite=payload.is_favorite,
+            pre_request_script=payload.pre_request_script,
+            test_script=payload.test_script,
         )
         created = self.repository.create(request)
         self.repository.add_headers(created.id, self._build_headers(payload.headers))
@@ -163,3 +184,105 @@ class RequestService:
             raise RequestNotFoundError("Request not found.")
         self._ensure_request_owner(request, user.id)
         self.repository.delete(request)
+
+    def duplicate(self, user: User, request_id: UUID, overrides: RequestUpdate | None = None) -> RequestResponse:
+        request = self.repository.get_by_id(request_id)
+        if request is None:
+            raise RequestNotFoundError("Request not found.")
+        self._ensure_request_owner(request, user.id)
+
+        # Base properties from original
+        new_data = {
+            "name": request.name,
+            "description": request.description,
+            "method": request.method,
+            "url": request.url,
+            "body": request.body,
+            "body_type": request.body_type,
+            "timeout": request.timeout,
+            "follow_redirects": request.follow_redirects,
+            "verify_ssl": request.verify_ssl,
+            "is_favorite": request.is_favorite,
+            "pre_request_script": request.pre_request_script,
+            "test_script": request.test_script,
+            "collection_id": request.collection_id,
+            "environment_id": request.environment_id,
+        }
+
+        # Apply overrides if present (e.g. duplicating a dirty draft)
+        if overrides:
+            override_data = overrides.model_dump(exclude_unset=True, exclude={"headers", "query_parameters", "authorization"})
+            if "environment_id" in override_data:
+                self._ensure_environment_owner(override_data["environment_id"], user.id)
+            if "method" in override_data:
+                override_data["method"] = override_data["method"].value
+            if "url" in override_data and override_data["url"] is not None:
+                override_data["url"] = str(override_data["url"])
+            if "body_type" in override_data and override_data["body_type"] is not None:
+                override_data["body_type"] = override_data["body_type"].value
+            
+            new_data.update(override_data)
+
+        # Generate unique name
+        base_name = new_data["name"]
+        if not base_name.endswith(" Copy") and " Copy " not in base_name:
+            base_name = f"{base_name} Copy"
+        
+        siblings = self.repository.list_by_user(user.id)
+        if new_data["collection_id"]:
+            siblings = [s for s in siblings if s.collection_id == new_data["collection_id"]]
+        else:
+            siblings = [s for s in siblings if s.collection_id is None]
+            
+        existing_names = {s.name for s in siblings}
+        
+        final_name = base_name
+        counter = 2
+        while final_name in existing_names:
+            final_name = f"{base_name} {counter}"
+            counter += 1
+            
+        new_data["name"] = final_name
+
+        # Create new Request
+        new_request = Request(user_id=user.id, **new_data)
+        created = self.repository.create(new_request)
+
+        # Duplicate headers
+        headers_to_add = []
+        if overrides and overrides.headers is not None:
+            headers_to_add = self._build_headers(overrides.headers)
+        else:
+            headers_to_add = [
+                RequestHeader(key=h.key, value=h.value, description=h.description, enabled=h.enabled)
+                for h in request.headers
+            ]
+        self.repository.add_headers(created.id, headers_to_add)
+
+        # Duplicate query parameters
+        params_to_add = []
+        if overrides and overrides.query_parameters is not None:
+            params_to_add = self._build_query_parameters(overrides.query_parameters)
+        else:
+            params_to_add = [
+                RequestQueryParameter(key=p.key, value=p.value, description=p.description, enabled=p.enabled)
+                for p in request.query_parameters
+            ]
+        self.repository.add_query_parameters(created.id, params_to_add)
+
+        # Duplicate authorization
+        auth_to_add = None
+        if overrides and overrides.authorization is not None:
+            auth_to_add = self._build_authorization(overrides.authorization)
+        elif request.authorization:
+            auth_to_add = RequestAuthorization(**auth_values(request.authorization))
+        self.repository.set_authorization(created.id, auth_to_add)
+
+        # Duplicate saved examples, like Postman
+        for example in request.examples or []:
+            self.db.add(RequestExample(request_id=created.id, user_id=example.user_id, name=example.name, status_code=example.status_code,
+                                       reason_phrase=example.reason_phrase, response_headers=example.response_headers,
+                                       response_body=example.response_body, request_snapshot=example.request_snapshot))
+        self.db.commit()
+
+        return self._to_response(self.repository.get_by_id(created.id) or created)

@@ -1,8 +1,15 @@
 import type { BodyType, RequestAuthorization, RequestEditorValue, RequestRow } from '../RequestEditor'
 
+export type CollectionVariable = { key: string; value: string; enabled: boolean }
+
 export type CollectionSummary = {
   id: string
   name: string
+  description?: string | null
+  /** Shared by requests whose auth is "Inherit from collection". */
+  auth?: RequestAuthorization | null
+  /** {{name}} values for every request in the collection (an active environment's value wins). */
+  variables?: CollectionVariable[]
 }
 
 export type EnvironmentSummary = {
@@ -32,6 +39,7 @@ export type RequestItem = {
   method: string
   url: string
   collection_id?: string | null
+  created_at?: string
   environment_id?: string | null
   body?: string | null
   body_type?: BodyType
@@ -39,6 +47,8 @@ export type RequestItem = {
   follow_redirects?: boolean
   verify_ssl?: boolean
   is_favorite?: boolean
+  pre_request_script?: string | null
+  test_script?: string | null
   headers?: RequestRow[] | null
   query_parameters?: RequestRow[] | null
   authorization?: RequestAuthorization | null
@@ -64,6 +74,28 @@ export type ExecutionResult = {
   redirect_count?: number
   error?: string | null
   console_logs?: ConsoleLog[]
+  test_results?: TestResult[]
+  script_error?: string | null
+}
+
+export type TestResult = { name: string; passed: boolean; skipped?: boolean; error?: string | null }
+
+export type ImportSummary = {
+  source_type: string
+  collections_created: number
+  requests_created: number
+  environments_created: number
+  skipped_items: number
+  collection_id: string | null
+  environment_id: string | null
+  notes: string[]
+}
+
+export type PostmanPreviewResponse = {
+  name: string
+  requests_count: number
+  folders_count: number
+  variables_count: number
 }
 
 export type RequestDraft = {
@@ -90,4 +122,91 @@ export type RequestSavePayload = {
   timeout: number
   follow_redirects: boolean
   verify_ssl: boolean
+  pre_request_script?: string | null
+  test_script?: string | null
 }
+
+export type AgentVerdict = 'success' | 'redirect' | 'client_error' | 'server_error' | 'network_error' | 'not_sent' | 'info'
+export type AgentPointKind = 'cause' | 'fix' | 'insight' | 'data' | 'next_step' | 'warning'
+export type AgentPoint = { kind: AgentPointKind; text: string; code?: string | null }
+export type AgentStep = {
+  tool: string
+  summary: string
+  method?: string | null
+  url?: string | null
+  status_code?: number | null
+  duration_ms?: number | null
+  error?: string | null
+}
+export type AgentSuggestedRequest = {
+  method?: string | null
+  url?: string | null
+  headers?: Array<{ key: string; value: string }> | null
+  query_parameters?: Array<{ key: string; value: string }> | null
+  body?: string | null
+  body_type?: BodyType | null
+  pre_request_script?: string | null
+  test_script?: string | null
+}
+export type AgentProposedRequest = {
+  name: string
+  method: string
+  url: string
+  description?: string | null
+  headers?: Array<{ key: string; value: string }> | null
+  query_parameters?: Array<{ key: string; value: string }> | null
+  body?: string | null
+  body_type?: BodyType | null
+  pre_request_script?: string | null
+  test_script?: string | null
+}
+export type AgentResult = {
+  reply: string
+  verdict: AgentVerdict
+  title: string
+  points: AgentPoint[]
+  status_code: number | null
+  steps: AgentStep[]
+  execution: ExecutionResult | null
+  suggested_request: AgentSuggestedRequest | null
+  needs_confirmation: { method: string; url: string } | null
+  proposed_requests: AgentProposedRequest[]
+  proposed_collection: string | null
+  conversation_id?: string | null
+}
+export type ForgeConversation = { id: string; title: string | null; agent_type: string; created_at: string; updated_at: string }
+export type ForgeStoredMessage = { id: string; role: string; content: string; created_at: string; metadata?: { result?: AgentResult; prompt?: string } | null }
+export type AgentChatMessage =
+  | { role: 'user'; content: string }
+  | { role: 'ai'; content: string; result?: AgentResult; prompt?: string }
+
+export type StoredCookie = {
+  name: string
+  value: string
+  domain: string
+  path: string
+  host_only: boolean
+  secure: boolean
+  http_only: boolean
+  expires: number | null // unix seconds; null = session cookie
+}
+
+export type ExampleSummary = { id: string; request_id: string; name: string; status_code: number | null; created_at: string }
+export type ExampleHeader = { key: string; value: string }
+export type RequestExample = ExampleSummary & {
+  reason_phrase: string | null
+  response_headers: ExampleHeader[]
+  response_body: string | null
+  request_snapshot: { method?: string; url?: string; headers?: ExampleHeader[]; query_parameters?: ExampleHeader[]; body_type?: string; body?: string | null } | null
+  updated_at: string
+}
+export type ExampleInput = { name: string; status_code: number | null; reason_phrase: string | null; response_headers: ExampleHeader[]; response_body: string | null; request_snapshot?: Record<string, unknown> | null }
+
+export type MockSummary = {
+  id: string; collection_id: string; collection_name: string; name: string; slug: string; url: string
+  is_active: boolean; delay_ms: number; is_private: boolean; mock_key: string | null
+  endpoint_count: number; example_count: number; created_at: string
+}
+export type MockEndpoint = { request_id: string; request_name: string; method: string; path: string; examples: { id: string; name: string; status_code: number | null; path: string }[] }
+export type MockCall = { at: string; method: string; path: string; status: number; example: string | null; example_id: string | null; ms: number }
+export type MockDetail = MockSummary & { endpoints: MockEndpoint[]; requests_without_examples: number; calls: MockCall[] }

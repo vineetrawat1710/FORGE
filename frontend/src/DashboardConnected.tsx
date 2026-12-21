@@ -1,23 +1,43 @@
-import { useCallback, useState } from 'react'
-import { AIAssistantPanel } from './components/dashboard/AIAssistantPanel'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { RequestAgentPanel } from './components/dashboard/AIAssistantPanel'
+import { CookiesHost } from './components/dashboard/CookiesModal'
+import { ExampleHost, openExample } from './components/dashboard/ExampleModal'
+import { CollectionSettingsModal, type CollectionSettingsTab } from './components/dashboard/CollectionSettingsModal'
 import { EnvironmentPanel } from './components/dashboard/EnvironmentPanel'
 import { RequestWorkspace } from './components/dashboard/RequestWorkspace'
 import { ExecutionDetailView } from './components/dashboard/ExecutionDetailView'
+import { RunnerPanel } from './components/dashboard/RunnerPanel'
+import { MocksPanel } from './components/dashboard/MocksPanel'
+import { ForgeAIPanel } from './components/dashboard/ForgeAIPanel'
+import { ConfirmHost, confirmDialog } from './components/dashboard/ConfirmDialog'
 import { TopNavigation } from './components/dashboard/TopNavigation'
 import { WorkspaceSidebar } from './components/dashboard/WorkspaceSidebar'
+import { SettingsPanel } from './components/dashboard/SettingsPanel'
+import { getPrefs, usePrefs } from './prefs'
 import { useDirtyState, useSaveShortcut } from './hooks/useDirtyState'
 import { useRequestEditorState } from './hooks/useRequestEditorState'
 import { useWorkspaceData } from './hooks/useWorkspaceData'
 import { api } from './api'
-import { fingerprint } from './utils/requestSerialization'
+import { executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from './utils/requestSerialization'
+import type { AgentChatMessage, AgentSuggestedRequest, RequestDraft, RequestItem } from './types/api'
+import type { BodyType, RequestRow } from './RequestEditor'
 
 export default function DashboardConnected() {
   const [activeNav, setActiveNav] = useState('Collections')
+  const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(null)
+  const [mockCollectionId, setMockCollectionId] = useState<string | null>(null)
+  const [settingsSection, setSettingsSection] = useState({ key: 'general', at: 0 })
   const [activeTab, setActiveTab] = useState('Params')
   const [aiOpen, setAiOpen] = useState(true)
-  const [lightTheme, setLightTheme] = useState(true)
+  const [prefs, setPrefs] = usePrefs()
+  const lightTheme = prefs.theme !== 'dark'
+  const setLightTheme = (next: boolean | ((value: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(lightTheme) : next
+    setPrefs({ theme: value ? 'light' : 'dark' })
+  }
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null)
-  const [aiConversation, setAiConversation] = useState<{role: 'user' | 'ai', content: string}[]>([])
+  const [aiConversation, setAiConversation] = useState<AgentChatMessage[]>([])
+  const [collectionSettings, setCollectionSettings] = useState<{ id: string; tab: CollectionSettingsTab } | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
   const requestEditor = useRequestEditorState(workspace.load, workspace.setError)
@@ -25,37 +45,141 @@ export default function DashboardConnected() {
 
   useSaveShortcut({ dirty, working: requestEditor.working, onSave: requestEditor.save })
 
+  // Ctrl/⌘ + Enter sends the open request (Postman's shortcut), unless a dialog or the AI box has focus.
+  const sendRef = useRef(requestEditor.execute)
+  sendRef.current = requestEditor.execute
+  const canSend = activeNav === 'Collections' && !activeHistoryId && !requestEditor.working
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key !== 'Enter' || !canSend) return
+      const target = event.target as HTMLElement | null
+      if (target?.closest('.ai-panel, .code-modal, [role="dialog"]')) return
+      event.preventDefault()
+      sendRef.current()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [canSend])
+
   const logout = useCallback(() => {
     localStorage.removeItem('api_studio_access_token')
     localStorage.removeItem('api_studio_refresh_token')
     window.location.reload()
   }, [])
 
-  const askAI = useCallback(async (prompt: string) => {
+  /** Log out after asking. Mentions unsaved tabs, since logging out discards them. */
+  const confirmLogout = useCallback(async () => {
+    const unsaved = requestEditor.tabs.filter(t => fingerprint(t.draft) !== t.savedFingerprint).length
+    const ok = await confirmDialog({
+      title: 'Log out?',
+      message: unsaved
+        ? `You have ${unsaved} tab${unsaved === 1 ? '' : 's'} with unsaved changes. They will be lost.`
+        : 'You will need to sign in again to use your workspace.',
+      confirmLabel: 'Log out',
+      danger: unsaved > 0,
+    })
+    if (ok) logout()
+  }, [logout, requestEditor.tabs])
+
+  /** Ask the request agent. It sees the editor's current draft and response, may send requests
+   *  itself, and answers with typed points. A response it gets is also shown in the response pane. */
+  const askAI = useCallback(async (
+    prompt: string,
+    options: { allowMutations?: boolean; confirmed?: { method: string; url: string }; draftOverride?: RequestDraft; displayText?: string } = {},
+  ) => {
     if (!prompt.trim() || aiLoading) return
-    workspace.setError('')
+    const tabId = requestEditor.activeTabId
+    const draft = options.draftOverride || requestEditor.draft
+    const sent = options.draftOverride ? null : requestEditor.sent
+    const history = aiConversation.slice(-6).map(message => message.role === 'user'
+      ? { role: 'user' as const, content: message.content }
+      : { role: 'assistant' as const, content: message.result
+          ? [
+              ...message.result.steps.filter(step => step.method && step.url)
+                .map(step => `I sent ${step.method} ${step.url}${step.status_code != null ? ` and got ${step.status_code}` : ' but it was not sent'}.`),
+              message.result.title.replace(/\.$/, '') + '.',
+              ...message.result.points.map(point => point.text),
+            ].join(' ').slice(0, 3500)
+          : message.content.slice(0, 3500) })
+
+    setAiOpen(true)
     setAiLoading(true)
-    setAiConversation(prev => [...prev, { role: 'user', content: prompt }])
+    setAiConversation(prev => [...prev, { role: 'user', content: options.displayText || prompt }])
     try {
-      const response = await api.ai.chat({
+      const result = await api.ai.agent({
         message: prompt,
-        context_request_id: requestEditor.active?.id,
-        context_environment_id: workspace.environments.find(item => item.is_active)?.id,
+        draft: draft.url.trim() ? executionPayloadFromDraft(draft, requestEditor.active) : null,
+        last_response: sent ? {
+          status_code: sent.status_code,
+          reason_phrase: sent.reason_phrase,
+          headers: sent.headers,
+          body: sent.body ? sent.body.slice(0, 20000) : sent.body,
+          duration_ms: sent.duration_ms,
+          content_type: sent.content_type,
+          error: sent.error,
+          test_results: sent.test_results || [],
+          script_error: sent.script_error || null,
+        } : null,
+        history,
+        allow_mutations: !!options.allowMutations,
+        confirmed_request: options.confirmed || null,
       })
-      setAiConversation(prev => [...prev, { role: 'ai', content: (response as any).reply || 'No response.' }])
+      if (result.execution && tabId) requestEditor.setSentForTab(tabId, result.execution)
+      setAiConversation(prev => [...prev, { role: 'ai', content: result.title, result, prompt }])
     } catch (error) {
-      setAiConversation(prev => [...prev, { role: 'ai', content: `Error: ${error instanceof Error ? error.message : 'AI request failed'}` }])
+      setAiConversation(prev => [...prev, { role: 'ai', content: error instanceof Error ? error.message : 'AI request failed' }])
     } finally {
       setAiLoading(false)
     }
-  }, [requestEditor.active?.id, workspace.environments, workspace.setError, aiLoading])
+  }, [aiLoading, aiConversation, requestEditor])
+
+  const confirmAgentExecution = useCallback((message: AgentChatMessage) => {
+    if (message.role !== 'ai' || !message.prompt || !message.result?.needs_confirmation) return
+    const { method, url } = message.result.needs_confirmation
+    askAI(message.prompt, { allowMutations: true, confirmed: { method, url }, displayText: `Confirmed: send ${method} ${url}` })
+  }, [askAI])
+
+  const applyAgentSuggestion = useCallback((suggestion: AgentSuggestedRequest, rerun: boolean) => {
+    const tabId = requestEditor.activeTabId
+    if (!tabId) return
+    const draft = requestEditor.draft
+    // Suggested rows only list what changes: update matching keys, append new ones, keep the rest (e.g. auth headers).
+    const mergeRows = (rows: RequestRow[], changes?: Array<{ key: string; value: string }> | null): RequestRow[] => {
+      if (!changes?.length) return rows
+      const next = rows.map(row => ({ ...row }))
+      for (const change of changes) {
+        if (!change?.key?.trim()) continue
+        const existing = next.find(row => row.key.trim().toLowerCase() === change.key.trim().toLowerCase())
+        if (existing) { existing.value = change.value ?? ''; existing.enabled = true }
+        else next.push({ client_id: crypto.randomUUID(), key: change.key.trim(), value: change.value ?? '', enabled: true, description: '' })
+      }
+      return next
+    }
+    const bodyType = (suggestion.body_type || (suggestion.body != null ? (draft.editor.body_type === 'none' ? 'json' : draft.editor.body_type) : draft.editor.body_type)) as BodyType
+    const nextDraft: RequestDraft = {
+      ...draft,
+      method: suggestion.method ? suggestion.method.toUpperCase() : draft.method,
+      url: suggestion.url || draft.url,
+      editor: {
+        ...draft.editor,
+        headers: mergeRows(draft.editor.headers, suggestion.headers),
+        query_parameters: mergeRows(draft.editor.query_parameters, suggestion.query_parameters),
+        body: bodyType === 'none' ? null : (suggestion.body ?? draft.editor.body),
+        body_type: bodyType,
+        pre_request_script: suggestion.pre_request_script ?? draft.editor.pre_request_script,
+        test_script: suggestion.test_script ?? draft.editor.test_script,
+      },
+    }
+    requestEditor.setDraftForTab(tabId, nextDraft)
+    if (rerun) askAI('I applied your suggested change. Send the updated request and tell me whether the problem is fixed.', { draftOverride: nextDraft, displayText: 'Applied the fix, re-running' })
+  }, [requestEditor, askAI])
 
   const handleSelectHistory = useCallback((id: string) => {
     setActiveHistoryId(id)
   }, [])
 
-  const handleOpenAsNewRequest = useCallback((snapshot: any) => {
-    if (dirty && !confirm('You have unsaved changes. Discard them to open this historical request?')) {
+  const handleOpenAsNewRequest = useCallback(async (snapshot: any) => {
+    if (dirty && !(await confirmDialog({ title: 'Discard unsaved changes?', message: 'Opening this run replaces the request in the editor.', confirmLabel: 'Discard & open' }))) {
       return
     }
     requestEditor.setDraft({
@@ -76,7 +200,7 @@ export default function DashboardConnected() {
   }, [dirty, requestEditor])
 
   const handleReplay = useCallback(async (snapshot: any, envId: string | null, historyId: string) => {
-    if (dirty && !confirm('You have unsaved changes. Discard them to replay this historical request?')) {
+    if (dirty && !(await confirmDialog({ title: 'Discard unsaved changes?', message: 'Replaying this run replaces the request in the editor.', confirmLabel: 'Discard & replay' }))) {
       return
     }
     
@@ -111,22 +235,82 @@ export default function DashboardConnected() {
     setActiveHistoryId(null)
   }, [requestEditor])
 
+  // Save the response on screen as an example of the open (saved) request, then open it to rename/edit.
+  const handleSaveExample = useCallback(async () => {
+    const active = requestEditor.active, sent = requestEditor.sent
+    if (!active || !sent || sent.status_code == null) return
+    const sentRequest = executionPayloadFromDraft(requestEditor.draft, active)
+    const MAX = 1_000_000
+    const body = sent.body ?? null
+    try {
+      const made = await api.examples.create(active.id, {
+        name: `${sent.status_code} ${sent.reason_phrase || ''}`.trim(),
+        status_code: sent.status_code,
+        reason_phrase: sent.reason_phrase || null,
+        response_headers: Object.entries(sent.headers || {}).slice(0, 200).map(([key, value]) => ({ key, value: String(value) })),
+        response_body: body && body.length > MAX ? body.slice(0, MAX) : body,
+        request_snapshot: { method: sentRequest.method, url: sentRequest.url, headers: sentRequest.headers?.filter(h => h.enabled !== false && h.key).map(h => ({ key: h.key, value: h.value })),
+          query_parameters: sentRequest.query_parameters?.filter(q => q.enabled !== false && q.key).map(q => ({ key: q.key, value: q.value })), body_type: sentRequest.body_type, body: sentRequest.body },
+      })
+      await workspace.load()
+      openExample(made.id)
+    } catch (e) {
+      workspace.setError(e instanceof Error ? e.message : 'Could not save the example.')
+    }
+  }, [requestEditor.active, requestEditor.sent, requestEditor.draft, workspace])
+
+  const handleDuplicateRequest = useCallback(async (requestId: string) => {
+    try {
+      const sourceRequest = workspace.requests.find(r => r.id === requestId)
+      if (!sourceRequest) return
+
+      const openTab = requestEditor.tabs.find(t => t.active?.id === requestId)
+      let payload = undefined
+      if (openTab && fingerprint(openTab.draft) !== openTab.savedFingerprint) {
+         payload = savePayloadFromDraft(openTab.draft, sourceRequest)
+      }
+      
+      const newReq = await api.requests.duplicate(requestId, payload) as RequestItem
+      await workspace.load()
+      requestEditor.openRequest(newReq)
+      setActiveNav('Collections')
+      setActiveHistoryId(null)
+    } catch (e: any) {
+      workspace.setError(e.message || 'Failed to duplicate request')
+    }
+  }, [workspace, requestEditor])
+
   return <div className={`app-shell workspace-app ${lightTheme ? 'light-theme' : ''}`}>
+    <ConfirmHost />
     <TopNavigation
       lightTheme={lightTheme}
       aiOpen={aiOpen}
+      showAIToggle={activeNav === 'Collections' && !activeHistoryId}
+      activeNav={activeNav}
       environments={workspace.environments}
+      requests={workspace.requests}
+      collections={workspace.collections}
+      onOpenRequest={request => {
+        requestEditor.openRequest(request)
+        setActiveNav('Collections')
+        setActiveHistoryId(null)
+      }}
       onRefreshEnvironments={workspace.load}
-      onNavigateToEnvironments={() => setActiveNav('Environments')}
+      onNavigate={nav => {
+        const [page, section] = nav.split(':')
+        if (section) setSettingsSection({ key: section, at: Date.now() })
+        setActiveNav(page); setActiveHistoryId(null)
+      }}
       onToggleTheme={() => setLightTheme(value => !value)}
       onToggleAI={() => setAiOpen(value => !value)}
-      onLogout={logout}
+      onLogout={confirmLogout}
     />
     <div className="workspace">
       <WorkspaceSidebar
         activeNav={activeNav}
         collections={workspace.collections}
         requests={workspace.requests}
+        examples={workspace.examples}
         activeRequestId={requestEditor.active?.id}
         onActiveNavChange={(nav) => {
           setActiveNav(nav)
@@ -145,8 +329,40 @@ export default function DashboardConnected() {
         onOpenAI={() => setAiOpen(true)}
         onRefresh={workspace.load}
         onCreateRequestInCollection={handleCreateRequestInCollection}
+        onDuplicateRequest={handleDuplicateRequest}
+        onOpenCollectionSettings={id => setCollectionSettings({ id, tab: 'variables' })}
+        onRunCollection={id => { setRunnerCollectionId(id); setActiveNav('Runner'); setActiveHistoryId(null) }}
+        onMockCollection={id => { setMockCollectionId(id); setActiveNav('Mocks'); setActiveHistoryId(null) }}
       />
-      {activeNav === 'Environments' ? (
+      {activeNav === 'AI Assistant' ? (
+        <ForgeAIPanel
+          requests={workspace.requests}
+          collections={workspace.collections}
+          environments={workspace.environments}
+          onWorkspaceChanged={workspace.load}
+          onOpenDraft={draft => {
+            requestEditor.openDraft(draft)
+            setActiveNav('Collections')
+            setActiveHistoryId(null)
+          }}
+        />
+      ) : activeNav === 'Runner' ? (
+        <RunnerPanel
+          collections={workspace.collections}
+          requests={workspace.requests}
+          environments={workspace.environments}
+          initialCollectionId={runnerCollectionId}
+          onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
+        />
+      ) : activeNav === 'Mocks' ? (
+        <MocksPanel
+          collections={workspace.collections}
+          initialCollectionId={mockCollectionId}
+          onOpenDraft={draft => { requestEditor.openDraft(draft); setActiveNav('Collections'); setActiveHistoryId(null) }}
+        />
+      ) : activeNav === 'Settings' ? (
+        <SettingsPanel key={settingsSection.at} initialSection={settingsSection.key} collections={workspace.collections} onRefresh={workspace.load} onLogout={confirmLogout} onAccountDeleted={logout} />
+      ) : activeNav === 'Environments' ? (
         <EnvironmentPanel environments={workspace.environments} onRefresh={workspace.load} />
       ) : activeHistoryId ? (
         <ExecutionDetailView 
@@ -158,10 +374,18 @@ export default function DashboardConnected() {
         />
       ) : (
         <RequestWorkspace
-        tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
+        onOpenCollectionSettings={(id, tab) => setCollectionSettings({ id, tab })}
+        tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, method: t.draft.method, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
         activeEditorTabId={requestEditor.activeTabId}
         onSelectTab={requestEditor.setActiveTabId}
-        onCloseTab={requestEditor.closeTab}
+        onCloseTab={async tabId => {
+          const tab = requestEditor.tabs.find(t => t.tabId === tabId)
+          if (tab && getPrefs().confirmCloseUnsaved && fingerprint(tab.draft) !== tab.savedFingerprint) {
+            const ok = await confirmDialog({ title: 'Close without saving?', message: `“${tab.draft.name || 'Untitled request'}” has changes that are not saved.`, confirmLabel: 'Close tab', danger: true })
+            if (!ok) return
+          }
+          requestEditor.closeTab(tabId)
+        }}
         draft={requestEditor.draft}
         requests={workspace.requests}
         collections={workspace.collections}
@@ -180,7 +404,11 @@ export default function DashboardConnected() {
         onOpenRequest={requestEditor.openRequest}
         onSave={requestEditor.save}
         onSend={requestEditor.execute}
+        onAskAI={() => askAI('Send this request and explain the result.')}
+        onAskAIPrompt={prompt => askAI(prompt)}
+        aiBusy={aiLoading}
         onClearResponse={() => requestEditor.setSent(null)}
+        onSaveExample={requestEditor.active ? () => void handleSaveExample() : undefined}
         onClearConsole={() => {
           if (requestEditor.sent) {
             requestEditor.setSent({ ...requestEditor.sent, console_logs: [] })
@@ -189,15 +417,34 @@ export default function DashboardConnected() {
         onRefresh={workspace.load}
         onSelectHistory={handleSelectHistory}
       />)}
-      <AIAssistantPanel
-        open={aiOpen}
-        method={requestEditor.draft.method}
-        url={requestEditor.draft.url}
-        onClose={() => setAiOpen(false)}
-        onAsk={askAI}
-        conversation={aiConversation}
-        loading={aiLoading}
-      />
+      {activeNav === 'Collections' && !activeHistoryId && (
+        <RequestAgentPanel
+          open={aiOpen}
+          method={requestEditor.draft.method}
+          url={requestEditor.draft.url}
+          hasResponse={!!requestEditor.sent}
+          responseStatus={requestEditor.sent?.status_code ?? undefined}
+          responseDuration={requestEditor.sent?.duration_ms ?? undefined}
+          onClose={() => setAiOpen(false)}
+          onAsk={prompt => askAI(prompt)}
+          onConfirm={confirmAgentExecution}
+          onApplySuggestion={applyAgentSuggestion}
+          conversation={aiConversation}
+          loading={aiLoading}
+        />
+      )}
     </div>
+    <CookiesHost />
+    <ExampleHost onChanged={workspace.load} onOpenRequest={id => { const req = workspace.requests.find(r => r.id === id); if (req) { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) } }} />
+    {collectionSettings && workspace.collections.find(c => c.id === collectionSettings.id) && (
+      <CollectionSettingsModal
+        key={collectionSettings.id + collectionSettings.tab}
+        collection={workspace.collections.find(c => c.id === collectionSettings.id)!}
+        requests={workspace.requests}
+        initialTab={collectionSettings.tab}
+        onClose={() => setCollectionSettings(null)}
+        onSaved={workspace.load}
+      />
+    )}
   </div>
 }

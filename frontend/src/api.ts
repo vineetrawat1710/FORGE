@@ -1,6 +1,15 @@
+import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail } from './types/api'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
 export type ApiEnvelope<T> = { success?: boolean; data?: T; message?: string; request_id?: string }
+export type RunTest = { name: string; passed: boolean; skipped?: boolean; error?: string | null }
+export type RunResult = { iteration: number; request_id: string; name: string; method: string; url: string; status_code: number | null; duration_ms: number; response_size: number | null; error: string | null; script_error: string | null; tests: RunTest[]; passed: number; failed: number }
+export type RunSummary = { collection_name: string; environment: string | null; iterations: number; total_requests: number; failed_requests: number; tests_passed: number; tests_failed: number; duration_ms: number; stopped_early: string | null }
+export type RunEvent =
+  | { type: 'start'; collection: string; environment: string | null; iterations: number; requests: { id: string; name: string; method: string }[] }
+  | ({ type: 'result' } & RunResult)
+  | { type: 'done'; summary: RunSummary }
+  | { type: 'error'; message: string }
 export type Token = { access_token: string; refresh_token: string; token_type: string }
 type ErrorField = { field?: string; message?: string }
 type ValidationDetail = { loc?: Array<string | number>; msg?: string }
@@ -9,7 +18,7 @@ type ApiErrorPayload = {
   detail?: string | ValidationDetail[]
 }
 
-type ApiRequestOptions = RequestInit & { skipAuth?: boolean; noRetry?: boolean }
+type ApiRequestOptions = RequestInit & { skipAuth?: boolean; noRetry?: boolean; timeoutMs?: number }
 
 function unwrap<T>(payload: ApiEnvelope<T> | T): T {
   if (payload && typeof payload === 'object' && 'data' in payload && payload.data !== undefined) return payload.data as T
@@ -50,7 +59,7 @@ async function refreshAccessToken(): Promise<boolean> {
 }
 
 async function request<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { skipAuth, noRetry, ...fetchOptions } = options
+  const { skipAuth, noRetry, timeoutMs = 10000, ...fetchOptions } = options
   const headers = new Headers(fetchOptions.headers)
   headers.set('Content-Type', 'application/json')
 
@@ -59,12 +68,12 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
     if (access) headers.set('Authorization', `Bearer ${access}`)
   }
 
-  const controller = new AbortController(); const timeout = window.setTimeout(() => controller.abort(), 10000)
+  const controller = new AbortController(); const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
   let response: Response
   try {
     response = await fetch(`${API_BASE}${path}`, { ...fetchOptions, headers, signal: controller.signal })
   } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw new Error('The backend took too long to respond. Check that PostgreSQL is running.')
+    if (error instanceof DOMException && error.name === 'AbortError') throw new Error(timeoutMs > 10000 ? 'This took too long and was cancelled. Try again or simplify the request.' : 'The backend took too long to respond. Check that PostgreSQL is running.')
     throw error
   } finally {
     window.clearTimeout(timeout)
@@ -81,17 +90,82 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
       logoutOnUnauthorized()
     }
     const message = errorMessage(payload)
-    throw new Error(message)
+    const error = new Error(message) as Error & { details?: unknown; status?: number }
+    error.details = (payload as { error?: { details?: unknown } }).error?.details
+    error.status = response.status
+    throw error
   }
 
   return unwrap(payload)
 }
 
 const body = (value: unknown): RequestInit => ({ body: JSON.stringify(value) })
+
+/** Collection runner: POST, then read NDJSON events (start, result..., done) as they arrive. */
+export async function runCollection(
+  collectionId: string,
+  options: unknown,
+  onEvent: (event: RunEvent) => void,
+  signal?: AbortSignal,
+  retried = false,
+): Promise<void> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  const access = localStorage.getItem('api_studio_access_token')
+  if (access) headers.set('Authorization', `Bearer ${access}`)
+  const response = await fetch(`${API_BASE}/api/v1/collections/${collectionId}/run`, { method: 'POST', headers, body: JSON.stringify(options), signal })
+  if (!response.ok) {
+    if (response.status === 401 && !retried && await refreshAccessToken()) return runCollection(collectionId, options, onEvent, signal, true)
+    throw new Error(errorMessage(await response.json().catch(() => ({}))))
+  }
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+    let newline: number
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim()
+      buffer = buffer.slice(newline + 1)
+      if (line) onEvent(JSON.parse(line) as RunEvent)
+    }
+    if (done) break
+  }
+}
 export const api = {
-  auth: { register: (value: unknown) => request('/api/v1/auth/register', { method: 'POST', ...body(value) }), login: (value: unknown) => request<Token>('/api/v1/auth/login', { method: 'POST', ...body(value) }), refresh: (value: unknown) => request<Token>('/api/v1/auth/refresh', { method: 'POST', ...body(value) }), me: () => request('/api/v1/auth/me') },
+  auth: { register: (value: unknown) => request('/api/v1/auth/register', { method: 'POST', ...body(value) }), login: (value: unknown) => request<Token>('/api/v1/auth/login', { method: 'POST', ...body(value) }), refresh: (value: unknown) => request<Token>('/api/v1/auth/refresh', { method: 'POST', ...body(value) }), me: () => request<{ id: string; email: string; username: string; created_at?: string }>('/api/v1/auth/me'),
+    updateMe: (value: { username: string }) => request<{ id: string; email: string; username: string }>('/api/v1/auth/me', { method: 'PATCH', ...body(value) }),
+    changePassword: (value: { current_password: string; new_password: string }) => request('/api/v1/auth/change-password', { method: 'POST', ...body(value) }),
+    deleteAccount: (value: { password: string }) => request('/api/v1/auth/delete-account', { method: 'POST', ...body(value) }) },
+  mocks: {
+    list: () => request<MockSummary[]>('/api/v1/mocks'),
+    get: (id: string) => request<MockDetail>(`/api/v1/mocks/${id}`),
+    create: (payload: { collection_id: string; name?: string; delay_ms?: number; is_private?: boolean }) => request<MockDetail>('/api/v1/mocks', { method: 'POST', ...body(payload) }),
+    update: (id: string, payload: { name?: string; delay_ms?: number; is_active?: boolean; is_private?: boolean; regenerate_key?: boolean }) => request<MockDetail>(`/api/v1/mocks/${id}`, { method: 'PATCH', ...body(payload) }),
+    clearCalls: (id: string) => request<null>(`/api/v1/mocks/${id}/calls`, { method: 'DELETE' }),
+    remove: (id: string) => request<null>(`/api/v1/mocks/${id}`, { method: 'DELETE' }),
+  },
+  examples: {
+    listAll: () => request<ExampleSummary[]>('/api/v1/examples'),
+    get: (id: string) => request<RequestExample>(`/api/v1/examples/${id}`),
+    create: (requestId: string, payload: ExampleInput) => request<RequestExample>(`/api/v1/requests/${requestId}/examples`, { method: 'POST', ...body(payload) }),
+    update: (id: string, payload: Partial<ExampleInput>) => request<RequestExample>(`/api/v1/examples/${id}`, { method: 'PATCH', ...body(payload) }),
+    remove: (id: string) => request<null>(`/api/v1/examples/${id}`, { method: 'DELETE' }),
+  },
+  oauth2: {
+    token: (payload: { grant_type: 'client_credentials' | 'password'; token_url: string; client_id: string; client_secret: string; scope: string; username: string; password: string; client_auth: 'header' | 'body'; collection_id: string | null }) =>
+      request<{ access_token: string; token_type: string | null; expires_in: number | null; expires_at: number | null; refresh_token: string | null; scope: string | null }>('/api/v1/oauth2/token', { method: 'POST', ...body(payload) }),
+  },
+  cookies: {
+    get: () => request<{ cookies: StoredCookie[] }>('/api/v1/cookies'),
+    replace: (cookies: StoredCookie[]) => request<{ cookies: StoredCookie[] }>('/api/v1/cookies', { method: 'PUT', ...body({ cookies }) }),
+  },
+  globals: {
+    get: () => request<{ variables: CollectionVariable[] }>('/api/v1/globals'),
+    replace: (variables: CollectionVariable[]) => request<{ variables: CollectionVariable[] }>('/api/v1/globals', { method: 'PUT', ...body({ variables }) }),
+  },
   collections: { list: () => request('/api/v1/collections'), get: (id: string) => request(`/api/v1/collections/${id}`), create: (value: unknown) => request('/api/v1/collections', { method: 'POST', ...body(value) }), update: (id: string, value: unknown) => request(`/api/v1/collections/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/collections/${id}`, { method: 'DELETE' }), favorite: (id: string, active: boolean) => request(`/api/v1/collections/${id}/favorite`, { method: active ? 'POST' : 'DELETE' }) },
-  requests: { list: () => request('/api/v1/requests'), get: (id: string) => request(`/api/v1/requests/${id}`), create: (value: unknown) => request('/api/v1/requests', { method: 'POST', ...body(value) }), update: (id: string, value: unknown) => request(`/api/v1/requests/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/requests/${id}`, { method: 'DELETE' }), execute: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/execute`, { method: 'POST', ...body(value || {}) }), history: (id: string) => request(`/api/v1/requests/${id}/history`) },
+  requests: { list: () => request('/api/v1/requests'), get: (id: string) => request(`/api/v1/requests/${id}`), create: (value: unknown) => request('/api/v1/requests', { method: 'POST', ...body(value) }), duplicate: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/duplicate`, { method: 'POST', ...(value ? body(value) : {}) }), update: (id: string, value: unknown) => request(`/api/v1/requests/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/requests/${id}`, { method: 'DELETE' }), executeDraft: (value: unknown) => request<ExecutionResult>('/api/v1/requests/execute', { method: 'POST', timeoutMs: 330000, ...body(value) }), execute: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/execute`, { method: 'POST', ...body(value || {}) }), history: (id: string) => request(`/api/v1/requests/${id}/history`) },
   environments: { list: () => request('/api/v1/environments'), get: (id: string) => request<any>(`/api/v1/environments/${id}`), create: (value: unknown) => request('/api/v1/environments', { method: 'POST', ...body(value) }), update: (id: string, value: unknown) => request(`/api/v1/environments/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/environments/${id}`, { method: 'DELETE' }), activate: (id: string) => request(`/api/v1/environments/${id}/activate`, { method: 'POST' }), deactivate: () => request('/api/v1/environments/deactivate', { method: 'POST' }) },
   history: {
     list: (params?: any) => {
@@ -111,8 +185,25 @@ export const api = {
     },
     get: (id: string) => request(`/api/v1/history/${id}`),
     replay: (id: string) => request(`/api/v1/history/${id}/replay`, { method: 'POST' }),
+    remove: (id: string) => request(`/api/v1/history/${id}`, { method: 'DELETE' }),
+    clear: (failedOnly = false) => request<{ deleted: number }>(`/api/v1/history${failedOnly ? '?failed_only=true' : ''}`, { method: 'DELETE' }),
   },
-  ai: { chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), explainResponse: (value: unknown) => request('/api/v1/ai/explain-response', { method: 'POST', ...body(value) }), generateCode: (value: unknown) => request('/api/v1/ai/generate-code', { method: 'POST', ...body(value) }), document: (value: unknown) => request('/api/v1/ai/document', { method: 'POST', ...body(value) }), search: (value: unknown) => request('/api/v1/ai/search', { method: 'POST', ...body(value) }) },
-  imports: { postman: (value: unknown) => request('/api/v1/import/postman', { method: 'POST', ...body(value) }), openapi: (value: unknown) => request('/api/v1/import/openapi', { method: 'POST', ...body(value) }), curl: (value: unknown) => request('/api/v1/import/curl', { method: 'POST', ...body(value) }) },
-  exports: { postman: (id: string) => request(`/api/v1/export/postman/${id}`), openapi: (id: string) => request(`/api/v1/export/openapi/${id}`), curl: (id: string) => request(`/api/v1/export/curl/${id}`) },
+  ai: { 
+    agent: (value: unknown) => request<AgentResult>('/api/v1/ai/agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
+    workspaceAgent: (value: unknown) => request<AgentResult>('/api/v1/ai/workspace-agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
+    chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), 
+    generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), 
+    explainResponse: (value: unknown) => request('/api/v1/ai/explain-response', { method: 'POST', ...body(value) }), 
+    generateCode: (value: unknown) => request('/api/v1/ai/generate-code', { method: 'POST', ...body(value) }), 
+    document: (value: unknown) => request('/api/v1/ai/document', { method: 'POST', ...body(value) }), 
+    search: (value: unknown) => request('/api/v1/ai/search', { method: 'POST', ...body(value) }),
+    conversations: {
+      list: (agentType?: string) => request(`/api/v1/ai/conversations${agentType ? `?agent_type=${agentType}` : ''}`),
+      create: (value: unknown) => request('/api/v1/ai/conversations', { method: 'POST', ...body(value) }),
+      get: (id: string) => request(`/api/v1/ai/conversations/${id}`),
+      remove: (id: string) => request(`/api/v1/ai/conversations/${id}`, { method: 'DELETE' }),
+    }
+  },
+  imports: { parseCurl: (content: string) => request<any>('/api/v1/import/curl/parse', { method: 'POST', ...body({ content }) }), postman: (value: unknown) => request('/api/v1/import/postman', { method: 'POST', ...body(value) }), postmanPreview: (value: unknown) => request<any>('/api/v1/import/postman/preview', { method: 'POST', ...body(value) }), openapi: (value: unknown) => request('/api/v1/import/openapi', { method: 'POST', ...body(value) }), curl: (value: unknown) => request('/api/v1/import/curl', { method: 'POST', ...body(value) }) },
+  exports: { postman: (id: string) => request<any>(`/api/v1/export/postman/${id}`), openapi: (id: string) => request<any>(`/api/v1/export/openapi/${id}`), curl: (id: string) => request<any>(`/api/v1/export/curl/${id}`) },
 }

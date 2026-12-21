@@ -22,7 +22,11 @@ class CollectionService:
         return CollectionResponse.model_validate(collection)
 
     def create(self, user: User, payload: CollectionCreate) -> CollectionResponse:
-        collection = Collection(user_id=user.id, name=payload.name, description=payload.description, is_favorite=payload.is_favorite)
+        collection = Collection(
+            user_id=user.id, name=payload.name, description=payload.description, is_favorite=payload.is_favorite,
+            auth=payload.auth.model_dump(mode="json") if payload.auth else None,
+            variables=[v.model_dump() for v in payload.variables] or None,
+        )
         created = self.repository.create(collection)
         self.repository.replace_tags(created.id, payload.tags)
         return self._to_response(self.repository.get_by_id(created.id) or created)
@@ -42,8 +46,10 @@ class CollectionService:
         if collection is None:
             raise CollectionNotFoundError("Collection not found.")
         self._ensure_owner(collection, user.id)
-        data = payload.model_dump(exclude_unset=True)
+        data = payload.model_dump(exclude_unset=True, mode="json")
         tags = data.pop("tags", None)
+        if "variables" in data:
+            data["variables"] = data["variables"] or None
         for key, value in data.items():
             setattr(collection, key, value)
         self.db.commit()

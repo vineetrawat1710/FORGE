@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+venv
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+*.db
+tests
+frontend/node_modules
+frontend/dist
+*.egg-info
+fix_*.py
+file
+*.png

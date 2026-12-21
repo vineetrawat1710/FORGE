@@ -1,7 +1,9 @@
 from app.models.user import User
 from app.models.environment import Environment
 from app.models.collection import Collection, CollectionTag
-from app.models.request import Request, RequestHeader, RequestQueryParameter, RequestAuthorization, RequestExecutionHistory
+from app.models.request import Request, RequestHeader, RequestQueryParameter, RequestAuthorization, RequestExecutionHistory, RequestExample
+from app.models.ai import AIConversation, AIMessage
+from app.models.mock import MockServer
 
 __all__ = [
     "User",
@@ -13,4 +15,8 @@ __all__ = [
     "RequestQueryParameter",
     "RequestAuthorization",
     "RequestExecutionHistory",
+    "RequestExample",
+    "AIConversation",
+    "AIMessage",
+    "MockServer",
 ]

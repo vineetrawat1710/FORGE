@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -46,6 +46,25 @@ def list_global_history(
         offset=offset,
     )
     return GlobalHistoryPage(items=items, total=total, limit=limit, offset=offset)
+
+@router.delete("", status_code=status.HTTP_200_OK)
+def clear_history(
+    failed_only: bool = Query(False, description="Only delete failed runs (no response, or status >= 400)."),
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    return {"deleted": ExecutionService(db).clear_history(current_user, failed_only=failed_only)}
+
+
+@router.delete("/{history_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_history_item(
+    history_id: UUID,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Response:
+    ExecutionService(db).delete_history_item(current_user, history_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
 
 @router.get("/{history_id}", response_model=GlobalHistoryDetailResponse)
 def get_global_history_item(

@@ -1,5 +1,7 @@
 import { useState, useCallback, useMemo, useEffect } from 'react'
+import { GlobalsCard } from './GlobalsCard'
 import { Plus, Trash2, Edit2, Search, Check, MoreVertical, Filter, Eye, EyeOff, Lock } from 'lucide-react'
+import { confirmDialog } from './ConfirmDialog'
 import type { EnvironmentSummary, EnvironmentDetail, EnvironmentVariable } from '../../types/api'
 import { api } from '../../api'
 
@@ -187,7 +189,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
 
   const handleDelete = async () => {
     if (!selectedId || !selectedEnv) return
-    if (!confirm(`Are you sure you want to delete the environment "${selectedEnv.name}"? This cannot be undone.`)) return
+    if (!(await confirmDialog({ title: `Delete environment "${selectedEnv.name}"?`, message: 'Its variables are deleted too. Requests that use them will no longer resolve. This cannot be undone.', confirmLabel: 'Delete environment' }))) return
     
     setLoading(true)
     setError('')
@@ -225,66 +227,68 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
   }
 
   return (
-    <div style={{ flex: 1, padding: '32px 48px', overflowY: 'auto', background: 'var(--surface, #f7f9f7)', color: '#26332a' }}>
+    <div className="env-panel" style={{ flex: 1, padding: '32px 48px', overflowY: 'auto', background: 'var(--bg)', color: 'var(--text)' }}>
       <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
         
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px' }}>
           <div>
             <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 8px 0' }}>Environments</h1>
-            <p style={{ margin: 0, color: '#526157', fontSize: '13px' }}>Manage your environments and their variables</p>
+            <p style={{ margin: 0, color: 'var(--muted)', fontSize: '13px' }}>Manage your environments and their variables</p>
           </div>
           <button 
             className="primary-button" 
             onClick={() => { setIsCreating(true); setSelectedId(null); setCreateName(''); }}
-            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', background: '#347043', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
           >
             <Plus size={16} /> New environment
           </button>
         </div>
 
+        <GlobalsCard />
+
         {/* Card or Empty State */}
         {environments.length === 0 && !isCreating ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '500px', border: '1px dashed #dce4dd', borderRadius: '8px', background: 'transparent', textAlign: 'center', padding: '48px', marginTop: '48px' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: 600, color: '#26332a', margin: '0 0 12px 0' }}>No environments yet</h2>
-            <p style={{ fontSize: '13px', color: '#526157', maxWidth: '340px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '500px', border: '1px dashed var(--border)', borderRadius: '8px', background: 'transparent', textAlign: 'center', padding: '48px', marginTop: '48px' }}>
+            <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--bright)', margin: '0 0 12px 0' }}>No environments yet</h2>
+            <p style={{ fontSize: '13px', color: 'var(--muted)', maxWidth: '340px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
               Create an environment to manage API URLs, credentials, tokens, and other variables used across your requests.
             </p>
             <button 
               className="primary-button" 
               onClick={() => setIsCreating(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: '#347043', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
+              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
             >
               <Plus size={16} /> New environment
             </button>
-            <div style={{ fontSize: '12px', color: '#7b897f', marginTop: '32px' }}>
+            <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '32px' }}>
               You can create environments for Local, Development, Staging, or Production.
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', border: '1px solid #dce4dd', borderRadius: '8px', background: '#fff', height: '600px', overflow: 'hidden' }}>
+          <div style={{ display: 'flex', border: '1px solid var(--border)', borderRadius: '8px', background: 'var(--surface)', height: '600px', overflow: 'hidden' }}>
           
           {/* Left Pane - List */}
-          <div style={{ width: '300px', minWidth: '300px', borderRight: '1px solid #dce4dd', display: 'flex', flexDirection: 'column' }}>
-            <div style={{ padding: '16px', display: 'flex', gap: '8px', borderBottom: '1px solid #dce4dd' }}>
+          <div style={{ width: '300px', minWidth: '300px', borderRight: '1px solid var(--border)', display: 'flex', flexDirection: 'column' }}>
+            <div style={{ padding: '16px', display: 'flex', gap: '8px', borderBottom: '1px solid var(--border)' }}>
               <div style={{ position: 'relative', flex: 1 }}>
-                <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#7b897f' }} />
+                <Search size={14} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--muted)' }} />
                 <input 
                   type="text" 
                   placeholder="Search environments..." 
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  style={{ width: '100%', padding: '8px 12px 8px 32px', border: '1px solid #dce4dd', borderRadius: '4px', fontSize: '12px' }}
+                  style={{ width: '100%', padding: '8px 12px 8px 32px', border: '1px solid var(--border)', borderRadius: '4px', fontSize: '12px' }}
                 />
               </div>
-              <button style={{ width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid #dce4dd', borderRadius: '4px', background: '#fff', cursor: 'pointer', color: '#526157' }}>
+              <button style={{ width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border)', borderRadius: '4px', background: 'var(--surface)', cursor: 'pointer', color: 'var(--muted)' }}>
                 <Filter size={14} />
               </button>
             </div>
 
             <div style={{ flex: 1, overflowY: 'auto' }}>
               {isCreating && (
-                <div style={{ padding: '16px', borderBottom: '1px solid #dce4dd' }}>
+                <div style={{ padding: '16px', borderBottom: '1px solid var(--border)' }}>
                   <input
                     autoFocus
                     type="text"
@@ -295,11 +299,11 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                       if (e.key === 'Escape') setIsCreating(false)
                     }}
                     placeholder="Environment name"
-                    style={{ width: '100%', border: '1px solid #dce4dd', borderRadius: '4px', padding: '6px 10px', fontSize: '13px', marginBottom: '8px' }}
+                    style={{ width: '100%', border: '1px solid var(--border)', borderRadius: '4px', padding: '6px 10px', fontSize: '13px', marginBottom: '8px' }}
                   />
                   <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                    <button style={{ padding: '4px 10px', fontSize: '12px', background: 'transparent', border: '1px solid #dce4dd', borderRadius: '4px', cursor: 'pointer' }} onClick={() => setIsCreating(false)}>Cancel</button>
-                    <button style={{ padding: '4px 10px', fontSize: '12px', background: '#347043', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer' }} onClick={handleCreate} disabled={loading || !createName.trim()}>Save</button>
+                    <button style={{ padding: '4px 10px', fontSize: '12px', background: 'transparent', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer' }} onClick={() => setIsCreating(false)}>Cancel</button>
+                    <button style={{ padding: '4px 10px', fontSize: '12px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer' }} onClick={handleCreate} disabled={loading || !createName.trim()}>Save</button>
                   </div>
                 </div>
               )}
@@ -313,35 +317,35 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                     style={{ 
                       padding: '16px', 
                       cursor: 'pointer',
-                      background: selectedId === env.id ? '#f7f9f7' : '#fff',
-                      borderBottom: '1px solid #dce4dd',
+                      background: selectedId === env.id ? 'var(--surface-2)' : 'var(--surface)',
+                      borderBottom: '1px solid var(--border)',
                       display: 'flex',
                       alignItems: 'center',
                       gap: '12px',
                       position: 'relative',
                     }}
                   >
-                    {selectedId === env.id && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '3px', background: '#347043' }} />}
+                    {selectedId === env.id && <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: '3px', background: 'var(--accent-solid)' }} />}
                     
                     <div style={{ width: '10px', height: '10px', borderRadius: '50%', background: color }} />
                     
                     <div style={{ flex: 1, overflow: 'hidden' }}>
-                      <div style={{ fontSize: '14px', fontWeight: 700, color: '#26332a', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: '4px' }}>
+                      <div style={{ fontSize: '14px', fontWeight: 700, color: 'var(--bright)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginBottom: '4px' }}>
                         {env.name}
                       </div>
-                      <div style={{ fontSize: '12px', color: '#526157' }}>
+                      <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
                         {/* We don't have count directly on summary, this requires counting keys from variables if added to summary backend, else we just say "variables" */}
                         Variables
                       </div>
                     </div>
 
                     {env.is_active && (
-                      <div style={{ background: '#e2f0e6', color: '#255e34', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
+                      <div style={{ background: 'color-mix(in srgb, var(--accent) 16%, transparent)', color: 'var(--accent)', padding: '2px 8px', borderRadius: '4px', fontSize: '11px', fontWeight: 600 }}>
                         Active
                       </div>
                     )}
 
-                    <button style={{ background: 'transparent', border: 0, color: '#7b897f', cursor: 'pointer' }}>
+                    <button style={{ background: 'transparent', border: 0, color: 'var(--muted)', cursor: 'pointer' }}>
                       <MoreVertical size={16} />
                     </button>
                   </div>
@@ -353,7 +357,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
           {/* Right Pane - Details */}
           <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
             {error && (
-              <div style={{ margin: '16px', padding: '12px', background: '#f8e3e3', color: '#b33a3a', fontSize: '12px', borderRadius: '4px', border: '1px solid rgba(179,58,58,0.2)' }}>
+              <div style={{ margin: '16px', padding: '12px', background: 'color-mix(in srgb, #dc2626 13%, transparent)', color: '#e05a5a', fontSize: '12px', borderRadius: '4px', border: '1px solid rgba(179,58,58,0.2)' }}>
                 <strong>Error:</strong> {error}
               </div>
             )}
@@ -373,28 +377,28 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                           if (e.key === 'Enter') handleRename()
                           if (e.key === 'Escape') setIsRenaming(false)
                         }}
-                        style={{ fontSize: '20px', fontWeight: 700, padding: '4px 8px', border: '1px solid #dce4dd', borderRadius: '4px', width: '250px' }}
+                        style={{ fontSize: '20px', fontWeight: 700, padding: '4px 8px', border: '1px solid var(--border)', borderRadius: '4px', width: '250px' }}
                       />
-                      <button style={{ padding: '6px 12px', background: '#347043', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }} onClick={handleRename} disabled={loading || !renameValue.trim()}>Save</button>
-                      <button style={{ padding: '6px 12px', background: '#fff', border: '1px solid #dce4dd', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }} onClick={() => setIsRenaming(false)}>Cancel</button>
+                      <button style={{ padding: '6px 12px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }} onClick={handleRename} disabled={loading || !renameValue.trim()}>Save</button>
+                      <button style={{ padding: '6px 12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer', fontSize: '12px' }} onClick={() => setIsRenaming(false)}>Cancel</button>
                     </div>
                   ) : (
                     <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                       <div style={{ width: '12px', height: '12px', borderRadius: '50%', background: getEnvColor(selectedEnv.name) }} />
-                      <h2 style={{ fontSize: '20px', fontWeight: 700, margin: 0, color: '#26332a' }}>{selectedEnv.name}</h2>
+                      <h2 style={{ fontSize: '20px', fontWeight: 700, margin: 0, color: 'var(--bright)' }}>{selectedEnv.name}</h2>
                     </div>
                   )}
                   
                   {!isRenaming && (
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button 
-                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: '#fff', border: '1px solid #dce4dd', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500, color: '#26332a' }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500, color: 'var(--bright)' }}
                         onClick={() => { setRenameValue(selectedEnv.name); setIsRenaming(true); }}
                       >
                         <Edit2 size={14} /> Rename
                       </button>
                       <button 
-                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: '#fff', border: '1px solid #f8e3e3', color: '#dc2626', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500 }}
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid color-mix(in srgb, #dc2626 35%, var(--border))', color: '#dc2626', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500 }}
                         onClick={handleDelete}
                         disabled={loading}
                       >
@@ -404,37 +408,37 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                   )}
                 </div>
 
-                <div style={{ color: '#526157', fontSize: '12px', marginBottom: '32px' }}>
+                <div style={{ color: 'var(--muted)', fontSize: '12px', marginBottom: '32px' }}>
                   {selectedDetail ? Object.keys(selectedDetail.variables || {}).length : 0} variables • Updated {formatDate(selectedEnv.updated_at)}
                 </div>
 
-                <div style={{ display: 'flex', gap: '24px', borderBottom: '1px solid #dce4dd', marginBottom: '24px' }}>
+                <div style={{ display: 'flex', gap: '24px', borderBottom: '1px solid var(--border)', marginBottom: '24px' }}>
                   <button 
                     onClick={() => setActiveTab('overview')}
-                    style={{ background: 'transparent', border: 0, padding: '0 0 12px 0', fontSize: '13px', fontWeight: 600, color: activeTab === 'overview' ? '#26332a' : '#526157', borderBottom: activeTab === 'overview' ? '2px solid #347043' : '2px solid transparent', cursor: 'pointer', marginBottom: '-1px' }}
+                    style={{ background: 'transparent', border: 0, padding: '0 0 12px 0', fontSize: '13px', fontWeight: 600, color: activeTab === 'overview' ? 'var(--bright)' : 'var(--muted)', borderBottom: activeTab === 'overview' ? '2px solid #347043' : '2px solid transparent', cursor: 'pointer', marginBottom: '-1px' }}
                   >
                     Overview
                   </button>
                   <button 
                     onClick={() => setActiveTab('variables')}
-                    style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'transparent', border: 0, padding: '0 0 12px 0', fontSize: '13px', fontWeight: activeTab === 'variables' ? 600 : 500, color: activeTab === 'variables' ? '#26332a' : '#526157', borderBottom: activeTab === 'variables' ? '2px solid #347043' : '2px solid transparent', cursor: 'pointer', marginBottom: '-1px' }}
+                    style={{ display: 'flex', alignItems: 'center', gap: '8px', background: 'transparent', border: 0, padding: '0 0 12px 0', fontSize: '13px', fontWeight: activeTab === 'variables' ? 600 : 500, color: activeTab === 'variables' ? 'var(--bright)' : 'var(--muted)', borderBottom: activeTab === 'variables' ? '2px solid #347043' : '2px solid transparent', cursor: 'pointer', marginBottom: '-1px' }}
                   >
-                    Variables <span style={{ background: '#eef2ef', color: '#526157', padding: '2px 6px', borderRadius: '12px', fontSize: '11px', fontWeight: 500 }}>{selectedDetail ? Object.keys(selectedDetail.variables || {}).length : 0}</span>
+                    Variables <span style={{ background: 'var(--surface-2)', color: 'var(--muted)', padding: '2px 6px', borderRadius: '12px', fontSize: '11px', fontWeight: 500 }}>{selectedDetail ? Object.keys(selectedDetail.variables || {}).length : 0}</span>
                   </button>
                 </div>
 
                 {activeTab === 'overview' ? (
                   <div>
                     <div style={{ marginBottom: '24px' }}>
-                      <div style={{ fontSize: '13px', color: '#526157', marginBottom: '4px' }}>Description</div>
-                      <div style={{ fontSize: '13px', color: '#7b897f', fontStyle: 'italic' }}>
+                      <div style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '4px' }}>Description</div>
+                      <div style={{ fontSize: '13px', color: 'var(--muted)', fontStyle: 'italic' }}>
                         {selectedEnv.description || 'No description'}
                       </div>
                     </div>
                     
                     <div>
-                      <div style={{ fontSize: '13px', color: '#526157', marginBottom: '4px' }}>Last updated</div>
-                      <div style={{ fontSize: '13px', color: '#7b897f' }}>
+                      <div style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '4px' }}>Last updated</div>
+                      <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
                         {formatDate(selectedEnv.updated_at)}
                       </div>
                     </div>
@@ -445,7 +449,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                           className="primary-button" 
                           onClick={() => handleActivate(selectedEnv.id)} 
                           disabled={loading}
-                          style={{ padding: '8px 16px', background: '#347043', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
+                          style={{ padding: '8px 16px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}
                         >
                           <Check size={14} /> Set as active environment
                         </button>
@@ -456,8 +460,8 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
                       <div>
-                        <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#26332a', margin: '0 0 4px 0' }}>Variables</h3>
-                        <p style={{ margin: 0, color: '#526157', fontSize: '12px' }}>Manage values used by requests in this environment.</p>
+                        <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--bright)', margin: '0 0 4px 0' }}>Variables</h3>
+                        <p style={{ margin: 0, color: 'var(--muted)', fontSize: '12px' }}>Manage values used by requests in this environment.</p>
                       </div>
                       <div style={{ display: 'flex', gap: '8px' }}>
                         {hasUnsavedChanges && (
@@ -465,7 +469,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                             className="primary-button" 
                             onClick={handleSaveVariables} 
                             disabled={isSavingVariables}
-                            style={{ padding: '6px 12px', background: '#347043', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
+                            style={{ padding: '6px 12px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}
                           >
                             {isSavingVariables ? 'Saving...' : 'Save variables'}
                           </button>
@@ -474,14 +478,14 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                     </div>
 
                     {varsError && (
-                      <div style={{ margin: '0 0 16px 0', padding: '12px', background: '#f8e3e3', color: '#b33a3a', fontSize: '12px', borderRadius: '4px', border: '1px solid rgba(179,58,58,0.2)' }}>
+                      <div style={{ margin: '0 0 16px 0', padding: '12px', background: 'color-mix(in srgb, #dc2626 13%, transparent)', color: '#e05a5a', fontSize: '12px', borderRadius: '4px', border: '1px solid rgba(179,58,58,0.2)' }}>
                         <strong>Error:</strong> {varsError}
                       </div>
                     )}
 
-                    <div style={{ border: '1px solid #dce4dd', borderRadius: '6px', overflow: 'hidden' }}>
+                    <div style={{ border: '1px solid var(--border)', borderRadius: '6px', overflow: 'hidden' }}>
                       <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
-                        <thead style={{ background: '#f7f9f7', color: '#526157', fontWeight: 600 }}>
+                        <thead style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 600 }}>
                           <tr>
                             <th style={{ padding: '8px 12px', width: '32px', textAlign: 'center' }}></th>
                             <th style={{ padding: '8px 12px', width: '180px' }}>Variable</th>
@@ -493,7 +497,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                         </thead>
                         <tbody>
                           {variablesDraft.map((v, i) => (
-                            <tr key={i} style={{ borderTop: '1px solid #dce4dd', background: v.enabled ? '#fff' : '#fcfcfc', opacity: v.enabled ? 1 : 0.6 }}>
+                            <tr key={i} style={{ borderTop: '1px solid var(--border)', background: v.enabled ? 'var(--surface)' : 'var(--surface-2)', opacity: v.enabled ? 1 : 0.6 }}>
                               <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                                 <input 
                                   type="checkbox" 
@@ -508,7 +512,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                                   placeholder="key_name"
                                   value={v.key} 
                                   onChange={e => updateDraft(i, { key: e.target.value })} 
-                                  style={{ width: '100%', border: '0', background: 'transparent', fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)', fontSize: '12px', outline: 'none', color: '#26332a' }}
+                                  style={{ width: '100%', border: '0', background: 'transparent', fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)', fontSize: '12px', outline: 'none', color: 'var(--bright)' }}
                                 />
                               </td>
                               <td style={{ padding: '8px 12px' }}>
@@ -518,12 +522,12 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                                     placeholder="Value"
                                     value={v.value} 
                                     onChange={e => updateDraft(i, { value: e.target.value })} 
-                                    style={{ width: '100%', border: '0', background: 'transparent', fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)', fontSize: '12px', outline: 'none', color: '#26332a', paddingRight: v.secret ? '24px' : '0' }}
+                                    style={{ width: '100%', border: '0', background: 'transparent', fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)', fontSize: '12px', outline: 'none', color: 'var(--bright)', paddingRight: v.secret ? '24px' : '0' }}
                                   />
                                   {v.secret && (
                                     <button 
                                       onClick={() => toggleReveal(i)} 
-                                      style={{ position: 'absolute', right: 0, background: 'transparent', border: 0, color: '#7b897f', cursor: 'pointer', padding: 0 }}
+                                      style={{ position: 'absolute', right: 0, background: 'transparent', border: 0, color: 'var(--muted)', cursor: 'pointer', padding: 0 }}
                                     >
                                       {revealedSecrets.has(i) ? <EyeOff size={14} /> : <Eye size={14} />}
                                     </button>
@@ -536,13 +540,13 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                                   placeholder="Description..."
                                   value={v.description || ''} 
                                   onChange={e => updateDraft(i, { description: e.target.value })} 
-                                  style={{ width: '100%', border: '0', background: 'transparent', fontSize: '12px', outline: 'none', color: '#526157' }}
+                                  style={{ width: '100%', border: '0', background: 'transparent', fontSize: '12px', outline: 'none', color: 'var(--muted)' }}
                                 />
                               </td>
                               <td style={{ padding: '8px 12px', textAlign: 'center' }}>
                                 <button 
                                   onClick={() => updateDraft(i, { secret: !v.secret })} 
-                                  style={{ background: 'transparent', border: 0, color: v.secret ? '#347043' : '#cdd9cf', cursor: 'pointer' }}
+                                  style={{ background: 'transparent', border: 0, color: v.secret ? 'var(--accent)' : 'var(--border)', cursor: 'pointer' }}
                                   title="Toggle secret"
                                 >
                                   <Lock size={14} />
@@ -561,7 +565,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                           ))}
                           {variablesDraft.length === 0 && (
                             <tr>
-                              <td colSpan={6} style={{ padding: '48px', textAlign: 'center', color: '#7b897f' }}>
+                              <td colSpan={6} style={{ padding: '48px', textAlign: 'center', color: 'var(--muted)' }}>
                                 No variables yet.
                               </td>
                             </tr>
@@ -572,7 +576,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                     
                     <button 
                       onClick={() => setVariablesDraft(prev => [...prev, { key: '', value: '', enabled: true, secret: false, description: '' }])}
-                      style={{ marginTop: '12px', padding: '8px 12px', fontSize: '12px', fontWeight: 600, color: '#347043', background: 'transparent', border: '1px dashed #cdd9cf', borderRadius: '4px', cursor: 'pointer', width: '100%' }}
+                      style={{ marginTop: '12px', padding: '8px 12px', fontSize: '12px', fontWeight: 600, color: 'var(--accent)', background: 'transparent', border: '1px dashed #cdd9cf', borderRadius: '4px', cursor: 'pointer', width: '100%' }}
                     >
                       + Add variable
                     </button>
@@ -580,12 +584,12 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                 )}
               </div>
             ) : (
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: '#526157', fontSize: '13px', padding: '48px', textAlign: 'center' }}>
-                <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#f7f9f7', border: '1px solid #dce4dd', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', color: '#7b897f' }}>
+              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', color: 'var(--muted)', fontSize: '13px', padding: '48px', textAlign: 'center' }}>
+                <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: 'var(--surface-2)', border: '1px solid var(--border)', display: 'flex', alignItems: 'center', justifyContent: 'center', marginBottom: '16px', color: 'var(--muted)' }}>
                   <Check size={20} />
                 </div>
-                <h3 style={{ fontSize: '14px', fontWeight: 600, color: '#26332a', margin: '0 0 8px 0' }}>Select an environment</h3>
-                <p style={{ margin: 0, color: '#7b897f', maxWidth: '280px', lineHeight: '1.5' }}>Choose an environment from the list to view its details and variables.</p>
+                <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--bright)', margin: '0 0 8px 0' }}>Select an environment</h3>
+                <p style={{ margin: 0, color: 'var(--muted)', maxWidth: '280px', lineHeight: '1.5' }}>Choose an environment from the list to view its details and variables.</p>
               </div>
             )}
           </div>

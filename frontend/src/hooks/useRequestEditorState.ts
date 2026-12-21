@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react'
 import { api } from '../api'
+import { getPrefs } from '../prefs'
 import type { ExecutionResult, RequestDraft, RequestItem } from '../types/api'
-import { defaultDraft, draftFromRequest, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
+import { defaultDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
 
 export type EditorTab = {
   tabId: string
@@ -9,6 +10,15 @@ export type EditorTab = {
   draft: RequestDraft
   savedFingerprint: string
   sent: ExecutionResult | null
+}
+
+/** "/users/42" style name for a request saved by sending it (the tab already shows the method). */
+function nameFromUrl(draft: RequestDraft): string {
+  const raw = draft.url.trim().replace(/^[a-z]+:\/\//i, '')
+  const slash = raw.indexOf('/')
+  const path = slash >= 0 ? raw.slice(slash).split('?')[0] : ''
+  const label = path && path !== '/' ? path : raw.split('?')[0]
+  return label.slice(0, 80) || 'Untitled request'
 }
 
 export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlobalError: (value: string) => void) {
@@ -63,6 +73,19 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
       active: null,
       draft: nextDraft,
       savedFingerprint: fingerprint(nextDraft),
+      sent: null,
+    }
+    setTabs(prev => [...prev, newTab])
+    setActiveTabId(newTab.tabId)
+  }, [])
+
+  /** Open an unsaved request (e.g. one proposed by the AI) in a new tab. */
+  const openDraft = useCallback((draft: RequestDraft) => {
+    const newTab: EditorTab = {
+      tabId: crypto.randomUUID(),
+      active: null,
+      draft,
+      savedFingerprint: fingerprint(defaultDraft(draft.collection_id)),
       sent: null,
     }
     setTabs(prev => [...prev, newTab])
@@ -124,33 +147,69 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     }
   }, [activeTab, activeTabId, loadWorkspace, setGlobalError])
 
+  /** Send = save + run. The saved copy is what the collection runner and the assistant use, so
+   *  a request you have sent is saved first: changes to a saved request are written back, and a new
+   *  request is saved under a name taken from its URL (rename it any time). */
   const execute = useCallback(async () => {
-    if (!activeTab || !activeTab.active) {
-      setGlobalError('Save this request to a collection before sending it.')
+    if (!activeTab) return
+    if (!activeTab.draft.url.trim()) {
+      setGlobalError('Enter a URL to send this request.')
       return
     }
+    const tabId = activeTab.tabId
+    const sentDraft = activeTab.draft
+    let draft = sentDraft
+    let active = activeTab.active
     setWorking(true)
     setGlobalError('')
     try {
-      const result = (await api.requests.execute(activeTab.active.id)) as ExecutionResult
-      setTabs(prev => prev.map(t => t.tabId === activeTabId ? { ...t, sent: result } : t))
-      
-      try {
-        await api.ai.explainResponse({
-          status_code: result.status_code || 0,
-          headers: result.headers || {},
-          body: result.body || '',
-          response: result,
-        })
-      } catch {
-        // AI analysis is optional for this workspace path.
+      if (getPrefs().autoSaveOnSend && (!active || fingerprint(draft) !== activeTab.savedFingerprint)) {
+        try {
+          if (!active && (!draft.name.trim() || draft.name.trim() === 'Untitled request')) draft = { ...draft, name: nameFromUrl(draft) }
+          const saved = active
+            ? await api.requests.update(active.id, savePayloadFromDraft(draft, active))
+            : await api.requests.create(savePayloadFromDraft(draft, null))
+          active = (await api.requests.get((saved as RequestItem).id)) as RequestItem
+          const savedDraft = draftFromRequest(active)
+          const savedActive = active
+          // Keep anything typed while the save was in flight; otherwise show the saved copy.
+          setTabs(prev => prev.map(t => t.tabId === tabId ? {
+            ...t,
+            active: savedActive,
+            draft: t.draft === sentDraft ? savedDraft : t.draft,
+            savedFingerprint: fingerprint(savedDraft),
+          } : t))
+          void loadWorkspace()
+        } catch (error) {
+          // A failed save must not block the send; say so and carry on.
+          setGlobalError(`Sent, but not saved: ${error instanceof Error ? error.message : 'unable to save.'}`)
+        }
       }
+      const result = await api.requests.executeDraft(executionPayloadFromDraft(draft, active))
+      setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: result } : t))
     } catch (error) {
-      setGlobalError(error instanceof Error ? error.message : 'Request execution failed.')
+      const message = error instanceof Error ? error.message : 'Request execution failed.'
+      const details = (error as { details?: { console_logs?: ExecutionResult['console_logs']; duration_ms?: number } } | null)?.details
+      if (details?.console_logs?.length) {
+        // The request failed before a response (DNS, connection, unresolved variable…): show it in the response pane with its console.
+        const failed: ExecutionResult = { status_code: null, headers: {}, body: null, duration_ms: details.duration_ms ?? 0, error: message, console_logs: details.console_logs, test_results: [] }
+        setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: failed } : t))
+      } else {
+        setGlobalError(message)
+      }
     } finally {
       setWorking(false)
     }
-  }, [activeTab, activeTabId, setGlobalError])
+  }, [activeTab, loadWorkspace, setGlobalError])
+
+  /** Put a response into a specific tab's response pane (used when the AI agent sends the request). */
+  const setSentForTab = useCallback((tabId: string, result: ExecutionResult | null) => {
+    setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: result } : t))
+  }, [])
+
+  const setDraftForTab = useCallback((tabId: string, nextDraft: RequestDraft) => {
+    setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, draft: nextDraft } : t))
+  }, [])
 
   return {
     tabs,
@@ -165,10 +224,13 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     
     setDraft,
     setSent,
+    setSentForTab,
+    setDraftForTab,
     
     editorLoading,
     working,
     openRequest,
+    openDraft,
     reset,
     save,
     execute,

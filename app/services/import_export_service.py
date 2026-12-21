@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+import re
+import shlex
+from types import SimpleNamespace
+
+from app.utils import postman_examples, request_bodies
+from app.utils.auth_fields import AUTH_COLUMNS, auth_values
+
 import json
 from uuid import UUID
 from urllib.parse import urljoin, urlparse
@@ -8,9 +15,9 @@ from sqlalchemy.orm import Session
 
 from app.core.exceptions import ExportError, ImportLimitExceededError
 from app.models.collection import Collection
-from app.models.request import AuthorizationType, BodyType, Request, RequestAuthorization, RequestHeader, RequestQueryParameter
+from app.models.request import AuthorizationType, BodyType, Request, RequestAuthorization, RequestExample, RequestHeader, RequestQueryParameter
 from app.models.user import User
-from app.schemas.import_export import ImportSummary
+from app.schemas.import_export import ImportSummary, PostmanPreviewResponse
 from app.schemas.request import RequestAuthorizationBase, RequestCreate, RequestHeaderBase, RequestQueryParameterBase
 from app.services.collection_service import CollectionService
 from app.utils.curl_parser import parse_curl_command
@@ -22,43 +29,18 @@ class ImportExportService:
     def __init__(self, db: Session):
         self.db = db
         self.collection_service = CollectionService(db)
+        self._pending_examples: dict[int, tuple] = {}  # Postman examples waiting for their request row
 
     def _limit_requests(self, count: int) -> None:
         if count > 100:
             raise ImportLimitExceededError("Import exceeds the maximum request count.")
 
     def _build_request(self, user: User, collection_id: UUID | None, parsed) -> RequestCreate:
-        body = None
-        body_type = BodyType.NONE
-        if parsed.body is not None:
-            body = parsed.body.get("raw")
-            mode = parsed.body.get("mode")
-            body_type = {
-                "raw": BodyType.TEXT,
-                "json": BodyType.JSON,
-                "xml": BodyType.XML,
-                "urlencoded": BodyType.FORM,
-                "multipart": BodyType.MULTIPART,
-            }.get(mode, BodyType.TEXT)
-        auth = RequestAuthorizationBase(type=AuthorizationType.NONE)
-        if parsed.authorization:
-            auth_type = str(parsed.authorization.get("type") or "none").lower()
-            if auth_type == "bearer":
-                auth = RequestAuthorizationBase(type=AuthorizationType.BEARER, token=parsed.authorization.get("token"))
-            elif auth_type == "basic":
-                auth = RequestAuthorizationBase(
-                    type=AuthorizationType.BASIC,
-                    username=parsed.authorization.get("username"),
-                    password=parsed.authorization.get("password"),
-                )
-            elif auth_type == "api_key":
-                auth = RequestAuthorizationBase(
-                    type=AuthorizationType.API_KEY,
-                    api_key_name=parsed.authorization.get("key") or parsed.authorization.get("apiKey"),
-                    api_key_value=parsed.authorization.get("value"),
-                    api_key_in=parsed.authorization.get("in"),
-                )
-        return RequestCreate(
+        kind, body = request_bodies.from_postman(parsed.body)
+        body_type = BodyType(kind)
+        examples = [e for e in (postman_examples.from_postman(r) for r in getattr(parsed, "examples", []) or []) if e]
+        auth = auth_from_postman(parsed.authorization)
+        payload = RequestCreate(
             name=parsed.name,
             description=parsed.description,
             method=parsed.method,
@@ -69,17 +51,49 @@ class ImportExportService:
             query_parameters=[RequestQueryParameterBase(**param) for param in parsed.query_parameters],
             authorization=auth,
             collection_id=collection_id,
+            pre_request_script=parsed.pre_request_script,
+            test_script=parsed.test_script,
         )
+        if examples:
+            self._pending_examples[id(payload)] = (payload, examples)
+        return payload
+
+    def _apply_collection_settings(self, user: User, collection_id: UUID, parsed) -> None:
+        """A new collection from Postman keeps its collection-level auth and variables."""
+        collection = self.db.get(Collection, collection_id)
+        if collection is None or collection.user_id != user.id:
+            return
+        auth = auth_from_postman(parsed.auth) if parsed.auth else None
+        if auth is not None and auth.type not in (AuthorizationType.NONE, AuthorizationType.INHERIT):
+            collection.auth = auth.model_dump(mode="json")
+        rows = [
+            {"key": key, "value": "" if meta.get("value") is None else str(meta.get("value")), "enabled": meta.get("enabled", True) is not False}
+            for key, meta in (parsed.variables or {}).items()
+            if re.fullmatch(r"[A-Za-z0-9_]+", key)
+        ]
+        collection.variables = rows[:200] or None
+        self.db.commit()
 
     def _normalize_url(self, base_url: str | None, url: str) -> str:
         if url.startswith("http://") or url.startswith("https://"):
             return url
         return urljoin((base_url or "https://example.com").rstrip("/") + "/", url.lstrip("/"))
 
-    def _persist_collection_and_requests(self, user: User, collection_name: str, description: str | None, requests: list[RequestCreate]) -> UUID:
-        collection = Collection(user_id=user.id, name=collection_name, description=description, is_favorite=False)
-        self.db.add(collection)
-        self.db.flush()
+    def _persist_collection_and_requests(
+        self, user: User, collection_name: str, description: str | None, requests: list[RequestCreate], collection_id: UUID | None = None
+    ) -> UUID:
+        if collection_id:
+            collection = self.collection_service.get(user, collection_id)
+        else:
+            base_name = collection_name
+            name = base_name
+            counter = 2
+            while self.db.query(Collection).filter(Collection.user_id == user.id, Collection.name == name).first():
+                name = f"{base_name} {counter}"
+                counter += 1
+            collection = Collection(user_id=user.id, name=name, description=description, is_favorite=False)
+            self.db.add(collection)
+            self.db.flush()
         for payload in requests:
             request = Request(
                 user_id=user.id,
@@ -95,6 +109,8 @@ class ImportExportService:
                 follow_redirects=payload.follow_redirects,
                 verify_ssl=payload.verify_ssl,
                 is_favorite=payload.is_favorite,
+                pre_request_script=payload.pre_request_script,
+                test_script=payload.test_script,
             )
             self.db.add(request)
             self.db.flush()
@@ -110,26 +126,40 @@ class ImportExportService:
                     )
                 )
             if payload.authorization.type != AuthorizationType.NONE:
-                auth = RequestAuthorization(request_id=request.id, type=payload.authorization.type.value)
-                if payload.authorization.type == AuthorizationType.BEARER:
-                    auth.token = payload.authorization.token
-                elif payload.authorization.type == AuthorizationType.BASIC:
-                    auth.username = payload.authorization.username
-                    auth.password = payload.authorization.password
-                elif payload.authorization.type == AuthorizationType.API_KEY:
-                    auth.api_key_name = payload.authorization.api_key_name
-                    auth.api_key_value = payload.authorization.api_key_value
-                    auth.api_key_in = payload.authorization.api_key_in
+                auth = RequestAuthorization(request_id=request.id, **auth_values(payload.authorization))
                 self.db.add(auth)
+            for example in self._pending_examples.pop(id(payload), (None, []))[1]:
+                self.db.add(RequestExample(request_id=request.id, user_id=user.id, **example))
         self.db.commit()
         return collection.id
 
-    def import_postman(self, user: User, content: str, collection_name: str | None = None) -> ImportSummary:
+    def import_postman_preview(self, user: User, content: str) -> PostmanPreviewResponse:
+        parsed = parse_postman_collection(content)
+        return PostmanPreviewResponse(
+            name=parsed.name,
+            requests_count=len(parsed.requests),
+            folders_count=parsed.folders_count,
+            variables_count=len(parsed.variables)
+        )
+
+    def import_postman(self, user: User, content: str, collection_name: str | None = None, collection_id: UUID | None = None) -> ImportSummary:
         parsed = parse_postman_collection(content)
         self._limit_requests(len(parsed.requests))
         request_payloads = [self._build_request(user, None, item) for item in parsed.requests]
-        collection_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads)
-        return ImportSummary(source_type="postman", collections_created=1, requests_created=len(request_payloads), skipped_items=0, collection_id=str(collection_id))
+        
+        created_col_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id)
+        if not collection_id:
+            self._apply_collection_settings(user, created_col_id, parsed)
+            
+        return ImportSummary(
+            source_type="postman", 
+            collections_created=0 if collection_id else 1, 
+            requests_created=len(request_payloads),
+            environments_created=0,
+            skipped_items=0, 
+            collection_id=str(created_col_id),
+            environment_id=None
+        )
 
     def import_openapi(self, user: User, content: str, collection_name: str | None = None) -> ImportSummary:
         parsed = parse_openapi_document(content)
@@ -140,6 +170,11 @@ class ImportExportService:
             request_payloads.append(self._build_request(user, None, item))
         collection_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads)
         return ImportSummary(source_type="openapi", collections_created=1, requests_created=len(request_payloads), skipped_items=0, collection_id=str(collection_id))
+
+    def parse_curl(self, user: User, content: str) -> dict:
+        """Parse a cURL command into request fields without saving anything (Import cURL fills the editor)."""
+        payload = self._build_request(user, None, parse_curl_command(content))
+        return payload.model_dump(mode="json")
 
     def import_curl(self, user: User, content: str, collection_id: UUID | None = None) -> ImportSummary:
         parsed = parse_curl_command(content)
@@ -166,16 +201,7 @@ class ImportExportService:
         for query_parameter in payload.query_parameters:
             self.db.add(RequestQueryParameter(request_id=request.id, key=query_parameter.key, value=query_parameter.value, enabled=query_parameter.enabled))
         if payload.authorization.type != AuthorizationType.NONE:
-            auth = RequestAuthorization(request_id=request.id, type=payload.authorization.type.value)
-            if payload.authorization.type == AuthorizationType.BEARER:
-                auth.token = payload.authorization.token
-            elif payload.authorization.type == AuthorizationType.BASIC:
-                auth.username = payload.authorization.username
-                auth.password = payload.authorization.password
-            elif payload.authorization.type == AuthorizationType.API_KEY:
-                auth.api_key_name = payload.authorization.api_key_name
-                auth.api_key_value = payload.authorization.api_key_value
-                auth.api_key_in = payload.authorization.api_key_in
+            auth = RequestAuthorization(request_id=request.id, **auth_values(payload.authorization))
             self.db.add(auth)
         self.db.commit()
         return ImportSummary(source_type="curl", collections_created=0, requests_created=1, skipped_items=0, collection_id=str(collection_id) if collection_id else None)
@@ -187,24 +213,53 @@ class ImportExportService:
         for request in requests:
             if request.collection_id != collection_id:
                 continue
-            items.append(
-                {
-                    "name": request.name,
-                    "request": {
-                        "method": request.method,
-                        "header": [{"key": header.key, "value": header.value} for header in request.headers],
-                        "url": {
-                            "raw": request.url,
-                            "host": [request.url],
-                            "query": [{"key": qp.key, "value": qp.value} for qp in request.query_parameters],
-                        },
-                    },
-                }
-            )
-        return {
+                
+            postman_req = {
+                "method": request.method,
+                "header": [{"key": header.key, "value": header.value, "disabled": not header.enabled} for header in request.headers],
+                "url": {
+                    "raw": request.url,
+                    "host": [request.url],
+                    "query": [{"key": qp.key, "value": qp.value, "disabled": not qp.enabled} for qp in request.query_parameters],
+                },
+            }
+            
+            if request.description:
+                postman_req["description"] = request.description
+                
+            postman_body = request_bodies.to_postman(request.body_type, request.body) if request.body else None
+            if postman_body is not None:
+                postman_req["body"] = postman_body
+
+            request_auth = postman_auth(request.authorization)
+            if request_auth is not None:
+                postman_req["auth"] = request_auth
+
+            item: dict = {"name": request.name, "request": postman_req}
+            if request.examples:
+                item["response"] = [postman_examples.to_postman(e) for e in request.examples]
+            events = [
+                {"listen": listen, "script": {"type": "text/javascript", "exec": source.splitlines()}}
+                for listen, source in (("prerequest", request.pre_request_script), ("test", request.test_script))
+                if source and source.strip()
+            ]
+            if events:
+                item["event"] = events
+            items.append(item)
+            
+        document: dict = {
             "info": {"name": collection.name, "_postman_id": str(collection.id), "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
             "item": items,
         }
+        collection_auth = postman_auth(SimpleNamespace(**{k: (collection.auth or {}).get(k) for k in AUTH_FIELDS})) if collection.auth else None
+        if collection_auth is not None:
+            document["auth"] = collection_auth
+        if collection.variables:
+            document["variable"] = [
+                {"key": v["key"], "value": v.get("value", ""), "type": "string", **({"disabled": True} if not v.get("enabled", True) else {})}
+                for v in collection.variables
+            ]
+        return document
 
     def export_openapi(self, user: User, collection_id: UUID) -> dict:
         collection = self.collection_service.get(user, collection_id)
@@ -228,14 +283,100 @@ class ImportExportService:
             raise ExportError("Request not found.")
         if request.user_id != user.id:
             raise ExportError("You do not own this request.")
-        parts = ["curl", f"'{request.url}'", "-X", request.method]
+        q = shlex.quote
+        parts = ["curl", q(request.url), "-X", request.method]
         for header in request.headers:
-            parts.extend(["-H", f"'{header.key}: {header.value}'"])
-        if request.body:
-            parts.extend(["--data-raw", f"'{request.body}'"])
+            parts.extend(["-H", q(f"{header.key}: {header.value}")])
+        if request.body and request.body_type != BodyType.NONE.value:
+            parts.extend(request_bodies.curl_args(request.body_type, request.body))
         auth = request.authorization
         if auth and auth.type == AuthorizationType.BEARER.value and auth.token:
             parts.extend(["-H", f"'Authorization: Bearer {auth.token}'"])
         elif auth and auth.type == AuthorizationType.BASIC.value and auth.username and auth.password:
             parts.extend(["-u", f"'{auth.username}:{auth.password}'"])
         return " ".join(parts)
+
+
+AUTH_FIELDS = AUTH_COLUMNS
+
+
+def auth_from_postman(raw: dict | None) -> RequestAuthorizationBase:
+    """Postman auth ({"type": "bearer", "bearer": [{"key": "token", ...}]}) or the flat form the cURL
+    parser uses ({"type": "bearer", "token": ...}) -> our auth. "inherit" stays inherit; noauth -> none."""
+    if not raw:
+        return RequestAuthorizationBase(type=AuthorizationType.NONE)
+    kind = str(raw.get("type") or "none").lower()
+
+    def prop(name: str, flat: str | None = None):
+        items = raw.get(kind)
+        if isinstance(items, list):
+            for entry in items:
+                if isinstance(entry, dict) and entry.get("key") == name:
+                    value = entry.get("value")
+                    return None if value is None else str(value)
+        value = raw.get(flat or name)
+        return None if value is None else str(value)
+
+    if kind == "inherit":
+        return RequestAuthorizationBase(type=AuthorizationType.INHERIT)
+    if kind == "bearer" and prop("token"):
+        return RequestAuthorizationBase(type=AuthorizationType.BEARER, token=prop("token"))
+    if kind == "basic" and (prop("username") or prop("password")):
+        return RequestAuthorizationBase(type=AuthorizationType.BASIC, username=prop("username"), password=prop("password"))
+    if kind in ("apikey", "api_key") and (prop("key", "api_key_name") or prop("value", "api_key_value")):
+        where = (prop("in", "api_key_in") or "header").lower()
+        return RequestAuthorizationBase(type=AuthorizationType.API_KEY, api_key_name=prop("key", "api_key_name"),
+                                        api_key_value=prop("value", "api_key_value"), api_key_in=where if where in ("header", "query") else "header")
+    if kind == "digest" and (prop("username") or prop("password")):
+        return RequestAuthorizationBase(type=AuthorizationType.DIGEST, username=prop("username"), password=prop("password"))
+    if kind == "awsv4":
+        opts = {ours: prop(theirs) for ours, theirs in _AWS_KEYS}
+        return RequestAuthorizationBase(type=AuthorizationType.AWS_V4, options={k: v for k, v in opts.items() if v})
+    if kind == "oauth2":
+        opts = {ours: prop(theirs) for ours, theirs in _OAUTH2_KEYS}
+        opts["add_to"] = "query" if (opts.get("add_to") or "").lower().startswith("query") else None
+        grant = (opts.get("grant_type") or "").lower()
+        opts["grant_type"] = "password" if grant.startswith("password") else "client_credentials" if grant else None
+        opts["client_auth"] = "body" if (opts.get("client_auth") or "").lower() == "body" else None
+        return RequestAuthorizationBase(type=AuthorizationType.OAUTH2, token=prop("accessToken"), options={k: v for k, v in opts.items() if v})
+    return RequestAuthorizationBase(type=AuthorizationType.NONE)
+
+
+# (our option, Postman key)
+_AWS_KEYS = (("access_key", "accessKey"), ("secret_key", "secretKey"), ("region", "region"), ("service", "service"), ("session_token", "sessionToken"))
+_OAUTH2_KEYS = (("header_prefix", "headerPrefix"), ("add_to", "addTokenTo"), ("grant_type", "grant_type"), ("token_url", "accessTokenUrl"),
+                ("client_id", "clientId"), ("client_secret", "clientSecret"), ("scope", "scope"), ("username", "username"),
+                ("password", "password"), ("client_auth", "client_authentication"))
+
+
+def _postman_list(pairs) -> list[dict]:
+    return [{"key": k, "value": v, "type": "string"} for k, v in pairs if v not in (None, "")]
+
+
+def postman_auth(auth) -> dict | None:
+    """Our auth -> Postman's. None means "inherit" (Postman leaves the key out); no auth is "noauth"."""
+    kind = getattr(auth, "type", None) or AuthorizationType.NONE.value
+    kind = kind.value if hasattr(kind, "value") else kind
+    if kind == AuthorizationType.INHERIT.value:
+        return None
+    if kind == AuthorizationType.BEARER.value:
+        return {"type": "bearer", "bearer": [{"key": "token", "value": auth.token or "", "type": "string"}]}
+    if kind == AuthorizationType.BASIC.value:
+        return {"type": "basic", "basic": [{"key": "username", "value": auth.username or "", "type": "string"},
+                                           {"key": "password", "value": auth.password or "", "type": "string"}]}
+    if kind == AuthorizationType.API_KEY.value:
+        return {"type": "apikey", "apikey": [{"key": "key", "value": auth.api_key_name or "", "type": "string"},
+                                             {"key": "value", "value": auth.api_key_value or "", "type": "string"},
+                                             {"key": "in", "value": auth.api_key_in or "header", "type": "string"}]}
+    options = getattr(auth, "options", None) or {}
+    if kind == AuthorizationType.DIGEST.value:
+        return {"type": "digest", "digest": _postman_list([("username", auth.username), ("password", auth.password), ("algorithm", "MD5")])}
+    if kind == AuthorizationType.AWS_V4.value:
+        return {"type": "awsv4", "awsv4": _postman_list([(theirs, options.get(ours)) for ours, theirs in _AWS_KEYS])}
+    if kind == AuthorizationType.OAUTH2.value:
+        mapped = {"add_to": "queryParams" if options.get("add_to") == "query" else "header",
+                  "grant_type": "password_credentials" if options.get("grant_type") == "password" else "client_credentials",
+                  "client_auth": "body" if options.get("client_auth") == "body" else "header"}
+        pairs = [("accessToken", auth.token)] + [(theirs, mapped.get(ours, options.get(ours))) for ours, theirs in _OAUTH2_KEYS]
+        return {"type": "oauth2", "oauth2": _postman_list(pairs)}
+    return {"type": "noauth"}

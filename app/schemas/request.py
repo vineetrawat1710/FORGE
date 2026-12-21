@@ -1,9 +1,11 @@
 from datetime import datetime
 from urllib.parse import urlparse
+
+from app.utils.urls import with_default_scheme
 from uuid import UUID
 
 from typing import Any
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.request import AuthorizationType, BodyType, HttpMethod
 
@@ -56,6 +58,30 @@ class RequestQueryParameterBase(BaseModel):
         return value
 
 
+def check_body(body_type, value: str | None) -> str | None:
+    """Structured bodies (binary, form data, GraphQL) must be readable, and files within the size limit."""
+    from app.utils.request_bodies import MAX_FILE_BYTES, BodyError, parse_file, parse_multipart
+    import json as _json
+    kind = getattr(body_type, "value", body_type)
+    if not value or kind not in ("binary", "multipart", "graphql"):
+        return value
+    try:
+        if kind == "graphql":
+            data = _json.loads(value)
+            if not isinstance(data, dict) or not isinstance(data.get("query", ""), str):
+                raise ValueError
+            return value
+        files = [parse_file(_json.loads(value))] if kind == "binary" else [r["file"] for r in parse_multipart(value) if r["type"] == "file"]
+    except (ValueError, BodyError):
+        raise ValueError(f"The {kind} body is not in the expected format.") from None
+    if kind == "binary" and files[0] is None:
+        raise ValueError("A binary body needs a file name.")
+    for f in files:
+        if f and len(f["data"]) * 3 // 4 > MAX_FILE_BYTES:
+            raise ValueError(f'"{f["name"]}" is larger than {MAX_FILE_BYTES // (1024 * 1024)} MB.')
+    return value
+
+
 class RequestAuthorizationBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -66,6 +92,29 @@ class RequestAuthorizationBase(BaseModel):
     api_key_name: str | None = Field(default=None, max_length=255)
     api_key_value: str | None = Field(default=None, max_length=4096)
     api_key_in: str | None = Field(default=None, max_length=20)
+    options: dict[str, str] | None = None  # OAuth 2.0 / AWS Signature settings
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def validate_options(cls, value):
+        from app.utils.auth_fields import OPTION_KEYS
+        if value is None:
+            return None
+        if not isinstance(value, dict):
+            raise ValueError("Auth options must be an object.")
+        out: dict[str, str] = {}
+        for key, item in value.items():
+            if key not in OPTION_KEYS:
+                raise ValueError(f"Unknown auth option: {key}.")
+            if item is None or item == "":
+                continue
+            if not isinstance(item, (str, int, float, bool)):
+                raise ValueError(f"Auth option {key} must be text.")
+            text = str(item).strip()
+            if len(text) > 4096:
+                raise ValueError(f"Auth option {key} is too long.")
+            out[key] = text
+        return out or None
 
     @field_validator("token", "username", "password", "api_key_name", "api_key_value", "api_key_in", mode="before")
     @classmethod
@@ -95,6 +144,8 @@ class RequestBase(BaseModel):
     follow_redirects: bool = True
     verify_ssl: bool = True
     is_favorite: bool = False
+    pre_request_script: str | None = Field(default=None, max_length=100_000)
+    test_script: str | None = Field(default=None, max_length=100_000)
     collection_id: UUID | None = None
     environment_id: UUID | None = None
     headers: list[RequestHeaderBase] = Field(default_factory=list)
@@ -109,6 +160,7 @@ class RequestBase(BaseModel):
     @field_validator("url")
     @classmethod
     def validate_url(cls, value: str) -> str:
+        value = with_default_scheme(value)
         if "{{" in value:
             return value
         parsed = urlparse(value)
@@ -116,13 +168,10 @@ class RequestBase(BaseModel):
             raise ValueError("URL must be a valid http or https URL.")
         return value
 
-    @field_validator("body")
-    @classmethod
-    def validate_body_and_type(cls, value: str | None, info):
-        body_type = info.data.get("body_type")
-        if body_type == BodyType.NONE and value not in (None, ""):
-            raise ValueError("Body must be empty when body_type is none.")
-        return value
+    @model_validator(mode="after")
+    def validate_body_and_type(self):
+        check_body(self.body_type, self.body)
+        return self
 
 
 class RequestCreate(RequestBase):
@@ -142,6 +191,8 @@ class RequestUpdate(BaseModel):
     follow_redirects: bool | None = None
     verify_ssl: bool | None = None
     is_favorite: bool | None = None
+    pre_request_script: str | None = Field(default=None, max_length=100_000)
+    test_script: str | None = Field(default=None, max_length=100_000)
     collection_id: UUID | None = None
     environment_id: UUID | None = None
     headers: list[RequestHeaderBase] | None = None
@@ -153,15 +204,65 @@ class RequestUpdate(BaseModel):
     def trim_strings(cls, value):
         return _trim(value)
 
+    @model_validator(mode="after")
+    def validate_structured_body(self):
+        if self.body_type is not None:
+            check_body(self.body_type, self.body)
+        return self
+
     @field_validator("url")
     @classmethod
     def validate_url(cls, value: str | None) -> str | None:
+        if value is not None:
+            value = with_default_scheme(value)
         if value is None or "{{" in value:
             return value
         parsed = urlparse(value)
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("URL must be a valid http or https URL.")
         return value
+
+
+class DraftRow(BaseModel):
+    """A key/value row from the editor. Lenient: blank keys are dropped and empty values allowed."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    key: str = ""
+    value: str = ""
+    enabled: bool = True
+
+
+class RequestDraft(BaseModel):
+    """An unsaved request exactly as it sits in the editor, executable without saving."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    request_id: UUID | None = None
+    collection_id: UUID | None = None  # an unsaved request in a collection still uses its auth and variables
+    cookie_jar: bool = True  # send matching stored cookies and save the ones the server sets
+    method: HttpMethod = HttpMethod.GET
+    url: str = Field(..., min_length=1, max_length=2048)
+    headers: list[DraftRow] = Field(default_factory=list)
+    query_parameters: list[DraftRow] = Field(default_factory=list)
+    body: str | None = None
+    body_type: BodyType = BodyType.NONE
+    authorization: RequestAuthorizationBase = Field(default_factory=RequestAuthorizationBase)
+    timeout: int = Field(default=30, ge=1, le=300)
+    follow_redirects: bool = True
+    verify_ssl: bool = True
+    pre_request_script: str | None = Field(default=None, max_length=100_000)
+    test_script: str | None = Field(default=None, max_length=100_000)
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def trim_url(cls, value):
+        return _trim(value)
+
+    @model_validator(mode="after")
+    def validate_structured_body(self):
+        check_body(self.body_type, self.body)
+        return self
 
 
 class RequestHeaderResponse(RequestHeaderBase):
@@ -202,6 +303,8 @@ class RequestResponse(BaseModel):
     follow_redirects: bool
     verify_ssl: bool
     is_favorite: bool
+    pre_request_script: str | None = None
+    test_script: str | None = None
     created_at: datetime
     updated_at: datetime
     headers: list[RequestHeaderResponse] = Field(default_factory=list)
@@ -216,6 +319,15 @@ class ConsoleLog(BaseModel):
     level: str  # INFO, REQUEST, SUCCESS, WARNING, ERROR
     message: str
     details: str | None = None
+
+
+class TestResult(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str
+    passed: bool
+    skipped: bool = False
+    error: str | None = None
 
 
 class ExecutionResponse(BaseModel):
@@ -233,6 +345,8 @@ class ExecutionResponse(BaseModel):
     timestamp: datetime
     error: str | None = None
     console_logs: list[ConsoleLog] = Field(default_factory=list)
+    test_results: list[TestResult] = Field(default_factory=list)
+    script_error: str | None = None
 
 
 class ExecutionHistoryResponse(BaseModel):

@@ -3,7 +3,7 @@
  --syntax-key:#60a5fa;--syntax-string:#22c55e;--syntax-number:#fbbf24;--syntax-bool:#c084fc;--syntax-null:#94a3b8;--syntax-env:#10b981;--syntax-muted:#6b7280;
 }
 .workspace-app select,.workspace-app input[aria-label="Request URL"],.workspace-app .json-response,.workspace-app .response-meta,.workspace-app .ai-context strong,.workspace-app .workspace-data-list small{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
-.workspace-app input[aria-label="Request URL"]{color:#26332a;font-weight:600}
+.workspace-app input[aria-label="Request URL"]{color:var(--bright);font-weight:600}
 .workspace-app .request-line select{color:var(--syntax-get);font-weight:800}
 .workspace-app .request-line select.method-select{appearance:none;padding-left:14px;padding-right:34px;min-width:100px;background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);background-position:calc(100% - 24px) 20px,calc(100% - 18px) 20px;background-size:6px 6px,6px 6px;background-repeat:no-repeat}
 .workspace-app .request-line select.method-get{color:var(--syntax-get)}
@@ -26,7 +26,7 @@
 .workspace-app .request-tab:before{color:var(--syntax-get)}
 .workspace-app .response-meta.success{color:var(--syntax-get)}
 .workspace-app .json-response{color:#dce8df;tab-size:2}
-.workspace-app .json-response::selection,.workspace-app input::selection{background:#3f7f4b44;color:inherit}
+.workspace-app .json-response::selection,.workspace-app input::selection{background:color-mix(in srgb,var(--accent) 27%,transparent);color:inherit}
 .workspace-app .workspace-data-list button b{font-family:ui-monospace,SFMono-Regular,monospace;font-size:11px;color:var(--syntax-get)}
 .workspace-app .workspace-data-list button:nth-child(2n) b{color:var(--syntax-post)}
 .workspace-app .workspace-data-list button:nth-child(3n) b{color:var(--syntax-put)}

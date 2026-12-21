@@ -1,17 +1,20 @@
+import { getPrefs } from '../../prefs'
+import { openCookies } from './CookiesModal'
 import { useMemo, useState, useRef, useEffect } from 'react'
-import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown } from 'lucide-react'
+import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown, BookmarkPlus } from 'lucide-react'
 import type { ExecutionResult, ConsoleLog } from '../../types/api'
 
 type ResponsePanelProps = {
   sent: ExecutionResult | null
   loading: boolean
   onClear: () => void
+  onSaveExample?: () => void  // missing: the request is not saved yet
   onClearConsole?: () => void
 }
 
-type ResponseTab = 'Pretty' | 'Raw' | 'Headers' | 'Cookies' | 'Timeline' | 'Console'
+type ResponseTab = 'Pretty' | 'Raw' | 'Headers' | 'Cookies' | 'Tests' | 'Timeline' | 'Console'
 
-const responseTabs: ResponseTab[] = ['Pretty', 'Raw', 'Headers', 'Cookies', 'Timeline', 'Console']
+const responseTabs: ResponseTab[] = ['Pretty', 'Raw', 'Headers', 'Cookies', 'Tests', 'Timeline', 'Console']
 
 const LogIcon = ({ level }: { level: string }) => {
   switch (level) {
@@ -48,7 +51,7 @@ const ConsoleRow = ({ log, expanded, toggle }: { log: ConsoleLog, expanded: bool
   )
 }
 
-export function ResponsePanel({ sent, loading, onClear, onClearConsole }: ResponsePanelProps) {
+export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample }: ResponsePanelProps) {
   const [activeTab, setActiveTab] = useState<ResponseTab>('Pretty')
   const [expandedLogs, setExpandedLogs] = useState<Set<number>>(new Set())
   const consoleEndRef = useRef<HTMLDivElement>(null)
@@ -123,10 +126,38 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole }: Respon
 
     if (activeTab === 'Cookies') {
       const cookies = Object.entries(sent.cookies || {})
-      if (!cookies.length) return <div className="response-empty">No cookies returned.</div>
-      return <div className="response-details">{cookies.map(([key, value]) => <div key={key} className="response-detail-row"><span>{key}</span><span>{value}</span></div>)}</div>
+      const jarOn = getPrefs().useCookieJar
+      const manage = <button type="button" className="link-button" onClick={() => openCookies()}>Manage cookies</button>
+      if (!cookies.length) return <div className="response-empty">
+        <strong style={{ display: 'block', marginBottom: '6px' }}>No cookies set by this response</strong>
+        <span>{jarOn ? 'Cookies a server sets are kept in your cookie jar and sent with later requests to that site. ' : 'The cookie jar is off in Settings, so cookies are neither saved nor sent. '}</span>{manage}
+      </div>
+      return <>
+        <div className="response-view-note">{jarOn ? 'Set by this response and saved to your cookie jar.' : 'Set by this response. Not saved: the cookie jar is off in Settings.'} {manage}</div>
+        <div className="response-details">{cookies.map(([key, value]) => <div key={key} className="response-detail-row"><span>{key}</span><span>{value}</span></div>)}</div>
+      </>
     }
     
+    if (activeTab === 'Tests') {
+      const results = sent.test_results || []
+      if (!results.length && !sent.script_error) return <div className="response-empty">
+        <strong style={{ display: 'block', marginBottom: '6px' }}>No tests in this request</strong>
+        <span>Tests are pm.test checks that run after every send, for example “status is 200” or “body has an id”. Add them in Scripts → Tests (there are ready-made snippets), or ask the AI to write them.</span>
+      </div>
+      const passed = results.filter(t => t.passed).length
+      return <div className="test-results">
+        <div className="response-view-note">Results of the pm.test checks in this request's Scripts → Tests, run against this response.</div>
+        <div className={`test-summary ${passed === results.length && !sent.script_error ? 'all-passed' : 'has-failures'}`}>
+          <strong>{passed}/{results.length} passed</strong>{results.length - passed > 0 && <span>{results.length - passed} failed</span>}
+        </div>
+        {sent.script_error && <div className="test-row failed"><span className="test-badge">ERROR</span><div><strong>Test script error</strong><code>{sent.script_error}</code></div></div>}
+        {results.map((t, i) => <div key={i} className={`test-row ${t.skipped ? 'skipped' : t.passed ? 'passed' : 'failed'}`}>
+          <span className="test-badge">{t.skipped ? 'SKIP' : t.passed ? 'PASS' : 'FAIL'}</span>
+          <div><strong>{t.name}</strong>{t.error && <code>{t.error}</code>}</div>
+        </div>)}
+      </div>
+    }
+
     if (activeTab === 'Console') {
       if (!sent.console_logs || sent.console_logs.length === 0) {
         return <div className="response-empty">
@@ -138,7 +169,7 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole }: Respon
       return (
         <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', paddingBottom: '12px', borderBottom: '1px solid var(--border)' }}>
-            <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--text-muted)' }}>Console</span>
+            <span style={{ fontSize: '12px', color: 'var(--text-muted)' }}>What happened during this send: variables, scripts, console.log output and errors.</span>
             <div style={{ display: 'flex', gap: '8px' }}>
               <button className="quiet-button" onClick={toggleAllLogs} style={{ fontSize: '12px' }}>
                 {expandedLogs.size > 0 ? 'Collapse All' : 'Expand All'}
@@ -156,7 +187,7 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole }: Respon
       )
     }
 
-    return <div className="response-empty">No data available for {activeTab.toLowerCase()}.</div>
+    return <TimelineView sent={sent} />
   }
 
   return <>
@@ -164,16 +195,19 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole }: Respon
       <div>
         <span className="eyebrow">Response</span>
         <span className="response-meta">
-          <span className={`response-status ${sent ? statusClass : ''}`}>
+          {sent ? <span className={`response-status ${statusClass}`}>
             <strong>Status</strong>
             <span>{statusCode}{statusText ? ` ${statusText}` : ''}</span>
-          </span>
+          </span> : loading ? <span className="response-status"><span>Sending…</span></span> : null}
           {sent ? <span className="response-metric"><strong>Time</strong><span>{duration}</span></span> : null}
           {sent ? <span className="response-metric"><strong>Size</strong><span>{bytes}</span></span> : null}
         </span>
       </div>
-      <button className="quiet-button" onClick={onClear}>Clear</button>
-      <div className="response-tabs">{responseTabs.map(label => <button key={label} type="button" className={label === activeTab ? 'active' : ''} onClick={() => setActiveTab(label)}>{label}</button>)}</div>
+      {sent ? <div className="response-actions">
+        {sent.status_code != null && <button className="quiet-button" disabled={!onSaveExample} title={onSaveExample ? 'Keep this response as a documented example of the request' : 'Save the request first, then save its responses as examples'} onClick={onSaveExample}><BookmarkPlus size={13} /> Save as example</button>}
+        <button className="quiet-button" onClick={onClear}>Clear</button>
+      </div> : null}
+      <div className="response-tabs">{responseTabs.map(label => <button key={label} type="button" className={label === activeTab ? 'active' : ''} onClick={() => setActiveTab(label)}>{label}{label === 'Tests' && sent && (sent.test_results?.length || sent.script_error) ? <span className={`tab-count ${(sent.test_results || []).every(t => t.passed) && !sent.script_error ? 'ok' : 'bad'}`}>{(sent.test_results || []).filter(t => t.passed).length}/{sent.test_results?.length || 0}</span> : null}</button>)}</div>
     </div>
     <div className="response-view-label">{activeTab} view</div>
     <div className="response-viewer" style={activeTab === 'Console' ? { padding: '16px 24px', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : undefined}>
@@ -193,4 +227,51 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole }: Respon
       )}
     </div>
   </>
+}
+
+// ---------------------------------------------------------------- timeline
+
+const PHASES = [
+  { key: 'prepare', label: 'Preparing', hint: 'variables, auth and pre-request script', color: '#9aa39d' },
+  { key: 'network', label: 'Waiting for the server', hint: 'connect, send and download', color: '#477255' },
+  { key: 'after', label: 'After the response', hint: 'tests and post-response scripts', color: '#d98a00' },
+] as const
+
+function TimelineView({ sent }: { sent: ExecutionResult }) {
+  const logs = sent.console_logs || []
+  if (!logs.length) return <div className="response-empty"><strong style={{ display: 'block', marginBottom: '6px' }}>No timeline for this response</strong><span>Send the request again to record one.</span></div>
+  const t0 = new Date(logs[0].timestamp).getTime()
+  const at = (log: ConsoleLog) => Math.max(0, new Date(log.timestamp).getTime() - t0)
+  const sentIdx = logs.findIndex(l => l.level === 'REQUEST' && l.message === 'Request sent')
+  const end = Math.max(at(logs[logs.length - 1]), sent.duration_ms || 0)
+  const sentAt = sentIdx >= 0 ? at(logs[sentIdx]) : null
+  const network = sentAt != null ? Math.round(sent.duration_ms || 0) : 0
+  const prepare = sentAt ?? end
+  const reached = sent.status_code != null
+  const after = reached ? Math.max(0, end - prepare - network) : 0
+  const parts = { prepare, network, after }
+  const total = Math.max(1, prepare + network + after)
+  return <div className="timeline">
+    <div className="response-view-note">How the time was spent, and every step in order. Times are counted from when you pressed Send.</div>
+    <div className="timeline-summary">
+      <span><strong>{Math.round(total)} ms</strong> total</span>
+      {sent.status_code != null ? <span><strong>{sent.status_code}</strong> {sent.reason_phrase || ''}</span> : <span className="bad"><strong>No response</strong></span>}
+      {sent.redirect_count ? <span><strong>{sent.redirect_count}</strong> redirect{sent.redirect_count > 1 ? 's' : ''}</span> : null}
+    </div>
+    <div className="timeline-bar" aria-hidden>
+      {PHASES.map(p => parts[p.key] > 0 ? <i key={p.key} style={{ flexGrow: parts[p.key], background: p.key === 'network' && !reached ? '#c0503f' : p.color }} /> : null)}
+    </div>
+    <div className="timeline-phases">
+      {PHASES.filter(p => reached || p.key !== 'after').filter(p => p.key !== 'network' || sentAt != null).map(p => <div key={p.key}>
+        <i style={{ background: p.key === 'network' && !reached ? '#c0503f' : p.color }} />
+        <span><b>{p.key === 'network' && !reached ? 'Trying to reach the server' : p.label}</b> {Math.round(parts[p.key])} ms
+          <small>{p.key === 'network' && !reached ? 'no response came back' : p.hint}</small></span>
+      </div>)}
+    </div>
+    <ol className="timeline-events">
+      {logs.map((log, i) => <li key={i} className={`lvl-${log.level.toLowerCase()}`}>
+        <time>+{Math.round(at(log))} ms</time><span className="dot" /><span className="msg">{log.message}</span>
+      </li>)}
+    </ol>
+  </div>
 }

@@ -124,3 +124,27 @@ class ImportLimitExceededError(ImportExportError):
 
 class ExportError(ImportExportError):
     """Raised when an export operation fails."""
+
+
+class TooManyAttemptsError(AuthenticationError):
+    """Raised when an account or client is temporarily locked after too many attempts."""
+
+    def __init__(self, message: str, retry_after: int):
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class InvalidAuthorizationError(ValueError):
+    """Auth settings that cannot be saved (e.g. a bearer request without a token)."""
+
+
+class ExampleLimitError(ValueError):
+    """Too many saved examples on one request."""
+
+
+class MockNotFoundError(Exception):
+    """No such mock server (or not yours)."""
+
+
+class MockLimitError(ValueError):
+    """Too many mock servers."""
