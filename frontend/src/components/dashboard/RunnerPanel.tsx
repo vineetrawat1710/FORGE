@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Play, Square, X } from 'lucide-react'
 import { runCollection, type RunEvent, type RunResult, type RunSummary } from '../../api'
 import type { CollectionSummary, EnvironmentSummary, RequestItem } from '../../types/api'
+import { CollectionActions } from './EmptyBits'
 
 type Props = {
   collections: CollectionSummary[]
@@ -148,6 +149,13 @@ export function RunnerPanel({ collections, requests, environments, initialCollec
 
       <div className="runner-body">
         <section className="runner-config" aria-label="Run settings">
+          {!collections.length ? (
+            <div className="runner-noc">
+              <strong>Nothing to run yet</strong>
+              <p>The runner sends the saved requests of one collection in order. Make a collection, or import one from Postman, then pick it here.</p>
+              <CollectionActions />
+            </div>
+          ) : <>
           <label className="runner-field">
             <span>Collection</span>
             <select value={collectionId} onChange={e => setCollectionId(e.target.value)} disabled={running}>
@@ -237,14 +245,26 @@ export function RunnerPanel({ collections, requests, environments, initialCollec
               <Play size={13} /> Run {runList.length} request{runList.length === 1 ? '' : 's'}{effectiveIterations > 1 ? ` × ${effectiveIterations}` : ''}
             </button>
           )}
+          </>}
         </section>
 
         <section className="runner-results" aria-label="Run results" aria-live="polite">
           {!results.length && !running && !error && !summary && (
-            <div className="runner-placeholder">
-              <Play size={18} />
-              <strong>No run yet</strong>
-              <span>Pick the requests and settings on the left, then run. Results appear here as each request finishes.</span>
+            <div className="empty-split runner-empty-split">
+              <div className="es-text">
+                <strong>No run yet</strong>
+                <p>{collections.length ? 'Pick the requests and settings on the left, then run.' : 'Once a collection has saved requests, run them from the left.'} Each request shows up here as it finishes, with its status, time and test results.</p>
+                <ul>
+                  <li><span>Data file</span>a CSV or JSON row per iteration</li>
+                  <li><span>Variables</span>set in one request, used by the next</li>
+                </ul>
+              </div>
+              <div className="es-ghost" aria-hidden="true">
+                <div className="es-ghost-head"><span>3 requests</span><span className="bad">1 failed</span><span className="ok">3 tests passed</span><span className="es-sample">Sample</span></div>
+                {[['GET', 'List users', '200', '84 ms', 'ok'], ['POST', 'Create user', '201', '212 ms', 'ok'], ['DELETE', 'Remove user', '404', '61 ms', 'bad']].map(([m, n, s, t, k]) => (
+                  <div className="es-run" key={n}><span className={`es-mark ${k}`}>{k === 'ok' ? '✓' : '✕'}</span><b className={`method-${m.toLowerCase()}`}>{m}</b><span className="es-name">{n}</span><span className={k}>{s}</span><span>{t}</span></div>
+                ))}
+              </div>
             </div>
           )}
           {error && <div className="runner-banner bad">{error}</div>}

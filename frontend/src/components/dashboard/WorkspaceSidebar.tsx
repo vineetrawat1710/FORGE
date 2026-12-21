@@ -1,4 +1,5 @@
-import { Bot, Folder, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server, Upload } from 'lucide-react'
+import { Bot, Folder, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server } from 'lucide-react'
+import { CollectionActions, IMPORT_COLLECTION_EVENT, NEW_COLLECTION_EVENT } from './EmptyBits'
 import { useState, useEffect, useMemo } from 'react'
 import { openExample } from './ExampleModal'
 import type { CollectionSummary, ExampleSummary, RequestItem } from '../../types/api'
@@ -144,6 +145,15 @@ export function WorkspaceSidebar({
     setModalState('create')
   }
 
+  // Runner, Mocks and other screens ask for these dialogs by event
+  useEffect(() => {
+    const onNew = () => { setModalInputValue(''); setErrorMessage(''); setModalState('create') }
+    const onImport = () => { setModalState('import'); setMenuOpenId(null) }
+    window.addEventListener(NEW_COLLECTION_EVENT, onNew)
+    window.addEventListener(IMPORT_COLLECTION_EVENT, onImport)
+    return () => { window.removeEventListener(NEW_COLLECTION_EVENT, onNew); window.removeEventListener(IMPORT_COLLECTION_EVENT, onImport) }
+  }, [])
+
   const openEditModal = (id: string, currentName: string) => {
     setActiveCollectionId(id)
     setModalInputValue(currentName)
@@ -242,14 +252,9 @@ export function WorkspaceSidebar({
       </button>
       <div className="explorer-content">
         {!collections.length && !requests.length ? (
-          <div className="explorer-empty-card">
-            <span className="eec-icon" aria-hidden="true"><Folder size={16}/></span>
-            <strong>No collections yet</strong>
-            <p>Group saved requests to run, share and mock them together.</p>
-            <div className="eec-actions">
-              <button type="button" className="eec-primary" onClick={openCreateModal}><Plus size={13}/>Create one</button>
-              <button type="button" className="eec-secondary" onClick={openImportModal}><Upload size={13}/>Import collection</button>
-            </div>
+          <div className="explorer-none">
+            <span>No collections yet</span>
+            <CollectionActions onNew={openCreateModal} onImport={openImportModal} />
           </div>
         ) : null}
         

@@ -213,15 +213,34 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
     <div className="response-viewer" style={activeTab === 'Console' ? { padding: '16px 24px', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : undefined}>
       {sent ? renderContent() : (
         activeTab === 'Console' ? (
-          <div className="empty-response" style={{ gap: '8px' }}>
-            <strong>No activity yet</strong>
-            <span>Run a request to see execution details.</span>
+          <div className="empty-split">
+            <div className="es-text">
+              <strong>No activity yet</strong>
+              <p>Each send is logged here: the final URL after variables, the headers that went out, script output and test results.</p>
+            </div>
+            <div className="es-ghost" aria-hidden="true">
+              <div className="es-ghost-head"><span>Sample</span></div>
+              <div className="es-log"><b className="method-get">GET</b> https://api.example.com/users/42</div>
+              <div className="es-log ok">200 OK in 84 ms</div>
+              <div className="es-log">console.log  user loaded: Ada</div>
+              <div className="es-log ok">✓ status is 200</div>
+            </div>
           </div>
         ) : (
-          <div className="empty-response">
-            <span className="response-symbol">→</span>
-            <strong>{loading ? 'Loading workspace…' : 'No response yet'}</strong>
-            <span>Execute a request to inspect:</span>
+          <div className="empty-split">
+            <div className="es-text">
+              <strong>{loading ? 'Loading workspace…' : 'No response yet'}</strong>
+              <p>Enter a URL and press <b>Send</b>, or <kbd>Ctrl</kbd> + <kbd>Enter</kbd>. The response shows up here.</p>
+              <ul>
+                <li><span>Body</span>formatted JSON, raw text or a preview</li>
+                <li><span>Headers</span>and cookies the server sent back</li>
+                <li><span>Timeline</span>where the time went</li>
+              </ul>
+            </div>
+            <div className="es-ghost" aria-hidden="true">
+              <div className="es-ghost-head"><span className="ok">200 OK</span><span>84 ms</span><span>1.2 KB</span><span className="es-sample">Sample</span></div>
+              <pre>{'{\n  "id": 42,\n  "name": "Ada Lovelace",\n  "email": "ada@example.com",\n  "active": true\n}'}</pre>
+            </div>
           </div>
         )
       )}

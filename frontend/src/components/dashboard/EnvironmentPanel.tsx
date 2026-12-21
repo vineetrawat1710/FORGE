@@ -249,20 +249,21 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
 
         {/* Card or Empty State */}
         {environments.length === 0 && !isCreating ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '500px', border: '1px dashed var(--border)', borderRadius: '8px', background: 'transparent', textAlign: 'center', padding: '48px', marginTop: '48px' }}>
-            <h2 style={{ fontSize: '18px', fontWeight: 600, color: 'var(--bright)', margin: '0 0 12px 0' }}>No environments yet</h2>
-            <p style={{ fontSize: '13px', color: 'var(--muted)', maxWidth: '340px', lineHeight: '1.5', margin: '0 0 24px 0' }}>
-              Create an environment to manage API URLs, credentials, tokens, and other variables used across your requests.
-            </p>
-            <button 
-              className="primary-button" 
-              onClick={() => setIsCreating(true)}
-              style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 16px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
-            >
-              <Plus size={16} /> New environment
-            </button>
-            <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '32px' }}>
-              You can create environments for Local, Development, Staging, or Production.
+          <div className="empty-split env-empty">
+            <div className="es-text">
+              <strong>No environments yet</strong>
+              <p>An environment is a named set of variables. Write <code>{'{{base_url}}'}</code> in a request, then switch between Local, Staging and Production from the top bar without editing the request.</p>
+              <ul>
+                <li><span>Secrets</span>tokens and passwords can be masked on screen</li>
+                <li><span>Order</span>an environment's value wins over a global with the same name</li>
+              </ul>
+              <p className="es-hint">Use <b>New environment</b> above to make the first one.</p>
+            </div>
+            <div className="es-ghost" aria-hidden="true">
+              <div className="es-ghost-head"><strong>Staging</strong><span>3 variables</span><span className="es-sample">Sample</span></div>
+              <div className="es-var"><span>base_url</span><span>https://staging.api.example.com</span></div>
+              <div className="es-var"><span>token</span><span>••••••••••••</span></div>
+              <div className="es-var"><span>user_id</span><span>42</span></div>
             </div>
           </div>
         ) : (

@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
-  Bot, Plus, MessageSquare, Send, Trash2, Search, Terminal, FolderOpen, Activity, AlertCircle, Layers, HeartPulse,
+  Bot, Plus, Send, Trash2, Search, Terminal, FolderOpen, Activity, AlertCircle, Layers, HeartPulse,
   Wand2, PlayCircle, Variable, BookOpen, RotateCw, Loader2,
 } from 'lucide-react'
 import { confirmDialog } from './ConfirmDialog'
@@ -269,9 +269,9 @@ export function ForgeAIPanel({ requests = [], collections = [], environments = [
 
         <nav style={{ flex: 1, overflowY: 'auto', padding: '0 8px 12px' }} aria-label="Conversations">
           {conversations.length === 0 ? (
-            <div style={{ padding: '28px 14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12.5px', lineHeight: 1.5 }}>
-              <MessageSquare size={20} style={{ margin: '0 auto 8px', display: 'block', opacity: 0.6 }} />
-              Your chats will appear here.
+            <div style={{ padding: '14px 8px', color: 'var(--text-muted)', fontSize: '12.5px', lineHeight: 1.5 }}>
+              <div style={{ color: 'var(--text)', fontWeight: 600, marginBottom: '2px' }}>No chats yet</div>
+              Start one with New chat, or pick a suggestion on the right. Chats are kept here so you can pick them up later.
             </div>
           ) : grouped.length === 0 ? (
             <div style={{ padding: '24px 14px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '12.5px' }}>No chats match “{searchQuery}”</div>

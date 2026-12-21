@@ -6,6 +6,7 @@ import type { CollectionSummary, MockDetail, MockSummary } from '../../types/api
 import type { RequestDraft } from '../../types/api'
 import { confirmDialog } from './ConfirmDialog'
 import { openExample } from './ExampleModal'
+import { CollectionActions } from './EmptyBits'
 
 type Props = {
   collections: CollectionSummary[]
@@ -117,6 +118,12 @@ export function MocksPanel({ collections, initialCollectionId, onOpenDraft }: Pr
       <section className="runner-config" aria-label="Mock servers">
         <div className="mock-new">
           <h2>New mock server</h2>
+          {!collections.length ? (
+            <div className="runner-noc">
+              <p>A mock serves the examples saved in a collection. Make a collection first, save a response as an example, then come back here.</p>
+              <CollectionActions />
+            </div>
+          ) : <>
           <label className="runner-field"><span>Collection</span>
             <select value={newCollection} onChange={e => setNewCollection(e.target.value)} disabled={!collections.length}>
               {!collections.length && <option value="">No collections yet</option>}
@@ -129,10 +136,11 @@ export function MocksPanel({ collections, initialCollectionId, onOpenDraft }: Pr
           <label className="mock-check"><input type="checkbox" checked={newPrivate} onChange={e => setNewPrivate(e.target.checked)} />
             <span>Private<small>Callers must send a key in the <code>x-mock-key</code> header.</small></span></label>
           <button className="primary-button" disabled={creating || !newCollection} onClick={() => void create()}><Plus size={14} /> {creating ? 'Creating…' : 'Create mock server'}</button>
+          </>}
         </div>
         <div className="runner-requests mock-list">
           <div className="runner-requests-head"><span>Your mock servers</span><span>{mocks.length}</span></div>
-          {loading ? <p className="runner-empty">Loading…</p> : !mocks.length ? <p className="runner-empty">None yet. Pick a collection above.</p> :
+          {loading ? <p className="runner-empty">Loading…</p> : !mocks.length ? <p className="runner-empty">{collections.length ? 'None yet. Pick a collection above.' : 'None yet.'}</p> :
             <ul>{mocks.map(m => <li key={m.id}>
               <button type="button" className={m.id === selectedId ? 'active' : ''} onClick={() => setSelectedId(m.id)}>
                 <span className={`mock-dot ${m.is_active ? 'on' : ''}`} title={m.is_active ? 'Running' : 'Off'} />
