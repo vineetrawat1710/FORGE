@@ -435,12 +435,8 @@ export function ExecutionDetailView({ historyId, environments, onBack, onOpenAsN
             <div style={{ fontSize: '13px', color: 'var(--text)' }}>{historyId}</div>
           </div>
           <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>Executed by</div>
-            <div style={{ fontSize: '13px', color: 'var(--text)' }}>vineet@example.com</div>
-          </div>
-          <div>
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>User Agent</div>
-            <div style={{ fontSize: '13px', color: 'var(--text)' }}>API Studio AI/1.0.0</div>
+            <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginBottom: '4px' }}>Sent</div>
+            <div style={{ fontSize: '13px', color: 'var(--text)' }}>{d.toLocaleString()}</div>
           </div>
         </div>
       </div>

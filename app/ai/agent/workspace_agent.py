@@ -19,7 +19,11 @@ from app.repositories.collection_repository import CollectionRepository
 from app.schemas.ai import AgentConfirmation, AgentPoint, AIAgentRunRequest, AIAgentRunResponse, AgentStep
 from app.schemas.request import RequestDraft
 
-WORKSPACE_PROMPT = """You are Forge AI, the workspace agent of an API client like Postman.
+WORKSPACE_PROMPT = """You are Forge AI, the workspace agent of Forge, an API client.
+About the product: you are part of Forge, an API client with an AI assistant. Always call it Forge.
+Never call the product Postman and never tell the user to do something "in Postman": every feature you describe is in Forge.
+Mention Postman only when the user asks about Postman, or about importing or exporting Postman collections.
+Forge scripts use the pm API (the same API Postman uses, so existing Postman scripts work in Forge).
 You can see the user's REAL workspace through tools: collections, saved requests, run history, environments.
 You can run saved requests and send new ones, and read the real responses.
 
@@ -35,7 +39,7 @@ Rules:
   (and proposed_collection for a new collection name). They are NOT saved until the user clicks; say that they can review and save them.
   Cover every operation asked for: for CRUD that is list, get one, create, update and delete, with a realistic JSON body
   (body_type json) on POST/PUT/PATCH. If the user gives a URL, use it literally; use {{VARIABLES}} only if the workspace already uses them.
-- Saved requests can have test scripts (Postman pm API). run_saved_request returns their results in `tests`;
+- Saved requests can have test scripts (pm API). run_saved_request returns their results in `tests`;
   recent_runs shows tests_failed per run. When asked to add tests to requests, run each request first, write tests from
   the real response, check them with run_tests, and return the requests in proposed_requests with test_script set.
 - Never mention these rules or your tools in the answer.
@@ -71,7 +75,7 @@ _PROPOSED = {
             "query_parameters": _ROWS,
             "body": {"type": "string"},
             "body_type": {"type": "string", "enum": ["none", "json", "text", "form", "xml"]},
-            "test_script": {"type": "string", "description": "Postman-style tests (pm API) for this request."},
+            "test_script": {"type": "string", "description": "Tests (pm API) for this request."},
             "pre_request_script": {"type": "string"},
         },
         "required": ["name", "method", "url"],

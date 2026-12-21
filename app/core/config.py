@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    app_name: str = Field(default="API Studio AI Backend")
+    app_name: str = Field(default="Forge")
     environment: str = Field(...)
     database_url: str = Field(..., min_length=10)
     secret_key: str = Field(..., min_length=32)

@@ -47,7 +47,11 @@ USEFUL_HEADERS = {
 }
 POINT_KINDS = {"cause", "fix", "insight", "data", "next_step", "warning"}
 
-SYSTEM_PROMPT = """You are Forge Request Agent, built into an API client like Postman.
+SYSTEM_PROMPT = """You are Forge Request Agent, built into Forge, an API client.
+About the product: you are part of Forge, an API client with an AI assistant. Always call it Forge.
+Never call the product Postman and never tell the user to do something "in Postman": every feature you describe is in Forge.
+Mention Postman only when the user asks about Postman, or about importing or exporting Postman collections.
+Forge scripts use the pm API (the same API Postman uses, so existing Postman scripts work in Forge).
 The user is looking at an HTTP request in the editor (it may be empty) and asks you something about it.
 
 How you work:
@@ -83,7 +87,7 @@ How to write final_answer:
 - Use `code` on a point only for a short snippet that helps (JSON path, corrected body, fetch/curl call). Keep it under 12 lines.
 - Only include suggested_request when a concrete change to the request fixes or clearly improves it; include only the fields that change.
 
-Tests and scripts (Postman's pm API, JavaScript):
+Tests and scripts (Forge's pm API, JavaScript):
 - A request can have a pre-request script and a test script: pm.test, pm.expect (chai: to.equal, to.eql, to.be.a,
   to.have.property, to.include, to.have.lengthOf, to.be.below...), pm.response.to.have.status(200), pm.response.json(),
   pm.response.responseTime, pm.response.headers.get(), pm.environment.set/get, pm.variables.set/get, console.log.
@@ -129,15 +133,15 @@ TOOLS: list[dict[str, Any]] = [
             "query_parameters": _ROWS,
             "body": {"type": "string", "description": "Raw request body, e.g. a JSON string."},
             "body_type": {"type": "string", "enum": ["none", "json", "text", "form", "xml", "graphql"], "description": "graphql: body is JSON {\"query\": \"...\", \"variables\": \"<JSON text>\"}, sent as a POST"},
-            "pre_request_script": {"type": "string", "description": "JavaScript run before sending (Postman pm API)."},
-            "test_script": {"type": "string", "description": "JavaScript tests run on the response (Postman pm API)."},
+            "pre_request_script": {"type": "string", "description": "JavaScript run before sending (pm API)."},
+            "test_script": {"type": "string", "description": "JavaScript tests run on the response (pm API)."},
         },
     ),
     _fn(
         "run_tests",
         "Run a test script against the latest response (does not send the request again) and return each test's result. "
         "Use it to check tests you wrote before suggesting them.",
-        {"test_script": {"type": "string", "description": "JavaScript using Postman's pm API."}},
+        {"test_script": {"type": "string", "description": "JavaScript using the pm API."}},
         ["test_script"],
     ),
     _fn("list_environment_variables", "List the active environment's variable names and non-secret values.", {}),
