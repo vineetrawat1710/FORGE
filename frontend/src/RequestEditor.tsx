@@ -183,7 +183,6 @@ function AwsEditor({ value, onChange }: { value: RequestAuthorization; onChange:
 const OAUTH_PRESETS: Record<string, { label: string; auth_url: string; token_url: string; scope: string; help: string }> = {
   github: { label: 'GitHub', auth_url: 'https://github.com/login/oauth/authorize', token_url: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email', help: 'GitHub → Settings → Developer settings → OAuth Apps' },
   google: { label: 'Google', auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent', token_url: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', help: 'Google Cloud console → APIs & Services → Credentials → OAuth client (Web application)' },
-  microsoft: { label: 'Microsoft', auth_url: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token_url: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', scope: 'openid profile email offline_access User.Read', help: 'Microsoft Entra admin center → App registrations → Authentication (Web)' },
 }
 
 function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthorization; onChange: (value: RequestAuthorization) => void; collectionId: string | null }) {
