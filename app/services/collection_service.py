@@ -73,4 +73,11 @@ class CollectionService:
         if collection is None:
             raise CollectionNotFoundError("Collection not found.")
         self._ensure_owner(collection, user.id)
+        from app.models.folder import Folder
+        from app.models.request import Request
+        folder_ids = [f.id for f in self.db.query(Folder).filter(Folder.collection_id == collection.id).all()]
+        if folder_ids:  # requests stay (as drafts, as before); their folders go with the collection
+            self.db.query(Request).filter(Request.folder_id.in_(folder_ids)).update({Request.folder_id: None}, synchronize_session=False)
+            self.db.query(Folder).filter(Folder.id.in_(folder_ids)).update({Folder.parent_id: None}, synchronize_session=False)
+            self.db.query(Folder).filter(Folder.id.in_(folder_ids)).delete(synchronize_session=False)
         self.repository.delete(collection)

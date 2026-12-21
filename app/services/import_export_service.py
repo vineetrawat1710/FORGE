@@ -31,6 +31,7 @@ class ImportExportService:
         self.db = db
         self.collection_service = CollectionService(db)
         self._pending_examples: dict[int, tuple] = {}  # Postman examples waiting for their request row
+        self._pending_folders: dict[int, tuple] = {}  # folder key of each request, until the folders exist
 
     def _limit_requests(self, count: int, limit: int = 100) -> None:
         if count > limit:
@@ -60,6 +61,8 @@ class ImportExportService:
         )
         if examples:
             self._pending_examples[id(payload)] = (payload, examples)
+        if getattr(parsed, "folder", None):
+            self._pending_folders[id(payload)] = (payload, parsed.folder)
         return payload
 
     def _apply_collection_settings(self, user: User, collection_id: UUID, parsed) -> None:
@@ -83,8 +86,32 @@ class ImportExportService:
             return url
         return urljoin((base_url or "https://example.com").rstrip("/") + "/", url.lstrip("/"))
 
+    def _create_folders(self, user: User, collection_id: UUID, folders) -> dict[str, UUID]:
+        """Folders of an import (parents listed before children). Oldest first is the sidebar's order, so stamp ascending."""
+        from app.models.folder import Folder
+        ids: dict[str, UUID] = {}
+        start = datetime.now(timezone.utc)
+        for index, parsed in enumerate(folders or []):
+            auth = auth_from_postman(parsed.auth) if parsed.auth else None
+            text = (parsed.description or "").strip()
+            folder = Folder(
+                created_at=start + timedelta(milliseconds=index),
+                user_id=user.id, collection_id=collection_id,
+                parent_id=ids.get(parsed.parent) if parsed.parent else None,
+                name=(parsed.name or "Folder").strip()[:120] or "Folder",
+                description=(text if len(text) <= 255 else text[:254].rstrip() + "…") or None,
+                auth=auth.model_dump(mode="json") if auth is not None and auth.type != AuthorizationType.INHERIT else None,
+                pre_request_script=parsed.pre_request_script or None,
+                test_script=parsed.test_script or None,
+            )
+            self.db.add(folder)
+            self.db.flush()
+            ids[parsed.key] = folder.id
+        return ids
+
     def _persist_collection_and_requests(
-        self, user: User, collection_name: str, description: str | None, requests: list[RequestCreate], collection_id: UUID | None = None
+        self, user: User, collection_name: str, description: str | None, requests: list[RequestCreate], collection_id: UUID | None = None,
+        folders=None,
     ) -> UUID:
         if collection_id:
             collection = self.collection_service.get(user, collection_id)
@@ -99,13 +126,16 @@ class ImportExportService:
             collection = Collection(user_id=user.id, name=name[:120], description=(text if len(text) <= 255 else text[:254].rstrip() + "…") or None, is_favorite=False)
             self.db.add(collection)
             self.db.flush()
+        folder_ids = self._create_folders(user, collection.id, folders)
         # The sidebar lists newest first: stamp the first request newest so the file's order is kept.
         start = datetime.now(timezone.utc)
         for index, payload in enumerate(requests):
+            folder_key = self._pending_folders.pop(id(payload), (None, None))[1]
             request = Request(
                 created_at=start - timedelta(milliseconds=index),
                 user_id=user.id,
                 collection_id=collection.id,
+                folder_id=folder_ids.get(folder_key) if folder_key else None,
                 environment_id=payload.environment_id,
                 name=payload.name,
                 description=payload.description,
@@ -156,7 +186,7 @@ class ImportExportService:
         self._limit_requests(len(parsed.requests))
         request_payloads = [self._build_request(user, None, item) for item in parsed.requests]
         
-        created_col_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id)
+        created_col_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id, folders=parsed.folders)
         if not collection_id:
             self._apply_collection_settings(user, created_col_id, parsed)
             
@@ -189,7 +219,7 @@ class ImportExportService:
         parsed = parse_openapi_document(content, source_url)
         self._limit_requests(len(parsed.requests), self.OPENAPI_LIMIT)
         request_payloads = [self._build_request(user, None, item) for item in parsed.requests]
-        created = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id)
+        created = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id, folders=parsed.folders)
         if not collection_id:
             self._apply_collection_settings(user, created, parsed)
         return ImportSummary(source_type="openapi", collections_created=0 if collection_id else 1, requests_created=len(request_payloads),
@@ -232,8 +262,11 @@ class ImportExportService:
 
     def export_postman(self, user: User, collection_id: UUID) -> dict:
         collection = self.collection_service.get(user, collection_id)
-        requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).all()
-        items = []
+        requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).order_by(Request.created_at.desc()).all()
+        from app.models.folder import Folder
+        folders = self.db.query(Folder).filter(Folder.collection_id == collection_id, Folder.user_id == user.id).order_by(Folder.created_at.asc()).all()
+        known = {f.id for f in folders}
+        loose: dict = {}  # folder id (None = top) -> request items, in sidebar order
         for request in requests:
             if request.collection_id != collection_id:
                 continue
@@ -269,8 +302,30 @@ class ImportExportService:
             ]
             if events:
                 item["event"] = events
-            items.append(item)
-            
+            loose.setdefault(request.folder_id if request.folder_id in known else None, []).append(item)
+
+        def scripts_of(node) -> list[dict]:
+            return [
+                {"listen": listen, "script": {"type": "text/javascript", "exec": source.splitlines()}}
+                for listen, source in (("prerequest", node.pre_request_script), ("test", node.test_script))
+                if source and source.strip()
+            ]
+
+        def items_in(parent_id) -> list[dict]:
+            out = []
+            for folder in (f for f in folders if f.parent_id == parent_id):
+                entry: dict = {"name": folder.name, "item": items_in(folder.id)}
+                if folder.description:
+                    entry["description"] = folder.description
+                folder_auth = postman_auth(SimpleNamespace(**{k: folder.auth.get(k) for k in AUTH_FIELDS})) if folder.auth else None
+                if folder_auth is not None:
+                    entry["auth"] = folder_auth
+                if scripts_of(folder):
+                    entry["event"] = scripts_of(folder)
+                out.append(entry)
+            return out + loose.get(parent_id, [])
+
+        items = items_in(None)
         document: dict = {
             "info": {"name": collection.name, "_postman_id": str(collection.id), "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
             "item": items,
@@ -289,9 +344,17 @@ class ImportExportService:
         collection = self.collection_service.get(user, collection_id)
         requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).all()
         paths: dict[str, dict[str, object]] = {}
+        from app.models.folder import Folder
+        from app.services.folder_service import folder_chain
+        folder_names = {f.id: f.name for f in self.db.query(Folder).filter(Folder.collection_id == collection_id).order_by(Folder.created_at.asc())}
+        tags: list[str] = []
         for request in requests:
             if request.collection_id != collection_id:
                 continue
+            chain = folder_chain(self.db, request.folder_id) if request.folder_id in folder_names else []
+            tag = chain[0].name if chain else None  # the top folder is the tag, as on import
+            if tag and tag not in tags:
+                tags.append(tag)
             raw = re.sub(r"^\{\{[^}]+\}\}", "", request.url.split("?")[0])  # {{baseUrl}}/pets -> /pets
             path = (urlparse(raw).path if raw.startswith(("http://", "https://")) else raw) or "/"
             path = re.sub(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}", r"{\1}", path)  # {{petId}} -> {petId}
@@ -300,10 +363,13 @@ class ImportExportService:
             paths.setdefault(path, {})[request.method.lower()] = {
                 "summary": request.name,
                 "description": request.description,
+                **({"tags": [tag]} if tag else {}),
                 "responses": {"200": {"description": "Success"}},
             }
         base = next((v.get("value") for v in (collection.variables or []) if isinstance(v, dict) and v.get("key") in ("baseUrl", "base_url") and v.get("value")), None)
         document = {"openapi": "3.0.3", "info": {"title": collection.name, "version": "1.0.0"}, "paths": paths}
+        if tags:
+            document["tags"] = [{"name": name} for name in [n for n in folder_names.values() if n in tags]]
         if base:
             document["servers"] = [{"url": base}]
         return document

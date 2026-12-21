@@ -147,6 +147,7 @@ class RequestBase(BaseModel):
     pre_request_script: str | None = Field(default=None, max_length=100_000)
     test_script: str | None = Field(default=None, max_length=100_000)
     collection_id: UUID | None = None
+    folder_id: UUID | None = None  # a folder of that collection
     environment_id: UUID | None = None
     headers: list[RequestHeaderBase] = Field(default_factory=list)
     query_parameters: list[RequestQueryParameterBase] = Field(default_factory=list)
@@ -194,6 +195,7 @@ class RequestUpdate(BaseModel):
     pre_request_script: str | None = Field(default=None, max_length=100_000)
     test_script: str | None = Field(default=None, max_length=100_000)
     collection_id: UUID | None = None
+    folder_id: UUID | None = None  # a folder of that collection
     environment_id: UUID | None = None
     headers: list[RequestHeaderBase] | None = None
     query_parameters: list[RequestQueryParameterBase] | None = None
@@ -240,6 +242,7 @@ class RequestDraft(BaseModel):
 
     request_id: UUID | None = None
     collection_id: UUID | None = None  # an unsaved request in a collection still uses its auth and variables
+    folder_id: UUID | None = None  # ...and its folders' auth and scripts
     cookie_jar: bool = True  # send matching stored cookies and save the ones the server sets
     method: HttpMethod = HttpMethod.GET
     url: str = Field(..., min_length=1, max_length=2048)
@@ -292,6 +295,7 @@ class RequestResponse(BaseModel):
     id: UUID
     user_id: UUID
     collection_id: UUID | None
+    folder_id: UUID | None = None
     environment_id: UUID | None
     name: str
     description: str | None

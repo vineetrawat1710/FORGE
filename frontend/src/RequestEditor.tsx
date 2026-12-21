@@ -124,22 +124,27 @@ function EditorTable({ kind, rows: contractRows, onChange }: { kind: TableKind; 
   </div>
 }
 
-export const AUTH_LABELS: Record<string, string> = { none: 'No Auth', bearer: 'Bearer Token', basic: 'Basic Auth', api_key: 'API Key', oauth2: 'OAuth 2.0', digest: 'Digest Auth', awsv4: 'AWS Signature', inherit: 'Inherit from collection' }
+export const AUTH_LABELS: Record<string, string> = { none: 'No Auth', bearer: 'Bearer Token', basic: 'Basic Auth', api_key: 'API Key', oauth2: 'OAuth 2.0', digest: 'Digest Auth', awsv4: 'AWS Signature', inherit: 'Inherit auth from parent' }
 
-function InheritNote({ collection, onEdit }: { collection?: CollectionSummary | null; onEdit?: () => void }) {
-  const auth = collection?.auth
+/** Where inherited auth comes from: the nearest folder with auth of its own, else the collection. */
+export type AuthSource = { kind: 'folder' | 'collection'; id: string; name: string; auth: RequestAuthorization | null }
+
+function InheritNote({ collection, source, onEdit, subject = 'request' }: { collection?: CollectionSummary | null; source?: AuthSource | null; onEdit?: () => void; subject?: 'request' | 'folder' }) {
+  const from: AuthSource | null = source || (collection ? { kind: 'collection', id: collection.id, name: collection.name, auth: collection.auth || null } : null)
+  const auth = from?.auth
   const has = !!auth && auth.type !== 'none' && auth.type !== 'inherit'
+  const where = from?.kind === 'folder' ? 'folder' : 'collection'
   return <div className="inherit-note">
-    {!collection
-      ? <p>This request is not in a collection, so no auth is sent. Save it to a collection to share that collection's auth.</p>
+    {!from
+      ? <p>This {subject} is not in a collection, so no auth is sent. Save it to a collection to share that collection's auth.</p>
       : has
-        ? <p>Uses <b>{AUTH_LABELS[auth!.type]}</b> from <b>{collection.name}</b>.</p>
-        : <p><b>{collection.name}</b> has no auth set, so none is sent.</p>}
-    {collection && onEdit && <button type="button" className="outline-button" onClick={onEdit}>{has ? 'Edit collection auth' : 'Set collection auth'}</button>}
+        ? <p>Uses <b>{AUTH_LABELS[auth!.type]}</b> from the {where} <b>{from.name}</b>.</p>
+        : <p>The {where} <b>{from.name}</b> has no auth set, so none is sent.</p>}
+    {from && onEdit && <button type="button" className="outline-button" onClick={onEdit}>{has ? `Edit ${where} auth` : `Set ${where} auth`}</button>}
   </div>
 }
 
-export function AuthorizationEditor({ value, onChange, allowInherit = true, collection, onEditCollection }: { value: RequestAuthorization; onChange: (value: RequestAuthorization) => void; allowInherit?: boolean; collection?: CollectionSummary | null; onEditCollection?: () => void }) {
+export function AuthorizationEditor({ value, onChange, allowInherit = true, collection, onEditCollection, inheritSource, subject }: { value: RequestAuthorization; onChange: (value: RequestAuthorization) => void; allowInherit?: boolean; collection?: CollectionSummary | null; onEditCollection?: () => void; inheritSource?: AuthSource | null; subject?: 'request' | 'folder' }) {
   const type = value.type || 'none'
   const set = (patch: Partial<RequestAuthorization>) => onChange({ ...value, ...patch })
   const text = (label: string, key: 'token' | 'username' | 'password' | 'api_key_name' | 'api_key_value', props: { placeholder?: string; secret?: boolean } = {}) =>
@@ -147,7 +152,7 @@ export function AuthorizationEditor({ value, onChange, allowInherit = true, coll
   const types: AuthorizationType[] = [...(allowInherit ? ['inherit' as const] : []), 'none', 'bearer', 'api_key', 'basic', 'oauth2', 'digest', 'awsv4']
   return <div className="editor-panel authorization-editor">
     <label className="editor-select-label">Authorization type<select value={type} onChange={event => onChange({ type: event.target.value as AuthorizationType })}>{types.map(t => <option key={t} value={t}>{AUTH_LABELS[t]}</option>)}</select></label>
-    {type === 'inherit' && <InheritNote collection={collection} onEdit={onEditCollection} />}
+    {type === 'inherit' && <InheritNote collection={collection} source={inheritSource} onEdit={onEditCollection} subject={subject} />}
     {type === 'bearer' && text('Token', 'token', { placeholder: '{{TOKEN}}' })}
     {type === 'api_key' && <div className="editor-field-grid">{text('Key', 'api_key_name', { placeholder: 'X-API-Key' })}{text('Value', 'api_key_value', { placeholder: '{{API_KEY}}' })}<label className="editor-field">Add to<select value={value.api_key_in || 'header'} onChange={event => set({ api_key_in: event.target.value as 'header' | 'query' })}><option value="header">Header</option><option value="query">Query params</option></select></label></div>}
     {type === 'basic' && <div className="editor-field-grid">{text('Username', 'username')}{text('Password', 'password', { secret: true })}</div>}
@@ -373,7 +378,7 @@ const PRE_SNIPPETS: Array<[string, string]> = [
   ['Log a message', "console.log('Sending', pm.request.method, pm.request.url.toString())"],
 ]
 
-function ScriptEditor({ value, onChange, onAskAI }: { value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; onAskAI?: (prompt: string) => void }) {
+export function ScriptEditor({ value, onChange, onAskAI }: { value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; onAskAI?: (prompt: string) => void }) {
   const [mode, setMode] = useState<'test' | 'pre'>(value.test_script || !value.pre_request_script ? 'test' : 'pre')
   const field = mode === 'test' ? 'test_script' : 'pre_request_script'
   const script = value[field] || ''
@@ -406,10 +411,10 @@ function ScriptEditor({ value, onChange, onAskAI }: { value: RequestEditorValue;
   </div>
 }
 
-export default function RequestEditor({ method, activeTab, value, onChange, loading = false, onAskAI, collection, onEditCollection }: { method: string; activeTab: string; value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; loading?: boolean; onAskAI?: (prompt: string) => void; collection?: CollectionSummary | null; onEditCollection?: () => void }) {
+export default function RequestEditor({ method, activeTab, value, onChange, loading = false, onAskAI, collection, onEditCollection, inheritSource }: { method: string; activeTab: string; value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; loading?: boolean; onAskAI?: (prompt: string) => void; collection?: CollectionSummary | null; onEditCollection?: () => void; inheritSource?: AuthSource | null }) {
   const isGet = method.toUpperCase() === 'GET'
   if (loading) return <div className="editor-panel"><div className="editor-note">Loading request...</div></div>
-  if (activeTab === 'Authorization') return <AuthorizationEditor value={value.authorization || { type: 'none' }} onChange={authorization => onChange(patchValue(value, { authorization }))} collection={collection} onEditCollection={onEditCollection} />
+  if (activeTab === 'Authorization') return <AuthorizationEditor value={value.authorization || { type: 'none' }} onChange={authorization => onChange(patchValue(value, { authorization }))} collection={collection} onEditCollection={onEditCollection} inheritSource={inheritSource} />
   if (activeTab === 'Headers') return <div className="editor-panel"><div className="editor-heading"><div><strong>Request headers</strong><span>Define metadata sent with the request.</span></div></div><EditorTable kind="header" rows={value.headers} onChange={headers => onChange(patchValue(value, { headers }))} /></div>
   if (activeTab === 'Body') return <BodyEditor value={value} onChange={onChange} disabled={isGet} />
   if (activeTab === 'Scripts') return <ScriptEditor value={value} onChange={onChange} onAskAI={onAskAI} />

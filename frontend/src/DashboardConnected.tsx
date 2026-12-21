@@ -4,6 +4,7 @@ import { RequestAgentPanel } from './components/dashboard/AIAssistantPanel'
 import { CookiesHost } from './components/dashboard/CookiesModal'
 import { ExampleHost, openExample } from './components/dashboard/ExampleModal'
 import { CollectionSettingsModal, type CollectionSettingsTab } from './components/dashboard/CollectionSettingsModal'
+import { FolderSettingsModal } from './components/dashboard/FolderSettingsModal'
 import { EnvironmentPanel } from './components/dashboard/EnvironmentPanel'
 import { RequestWorkspace } from './components/dashboard/RequestWorkspace'
 import { ExecutionDetailView } from './components/dashboard/ExecutionDetailView'
@@ -40,6 +41,9 @@ export default function DashboardConnected() {
   const [activeHistoryId, setActiveHistoryId] = useState<string | null>(null)
   const [aiConversation, setAiConversation] = useState<AgentChatMessage[]>([])
   const [collectionSettings, setCollectionSettings] = useState<{ id: string; tab: CollectionSettingsTab } | null>(null)
+  const [folderSettingsId, setFolderSettingsId] = useState<string | null>(null)
+  const [runnerFolderId, setRunnerFolderId] = useState<string | null>(null)
+  const [runnerKey, setRunnerKey] = useState(0)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
   const requestEditor = useRequestEditorState(workspace.load, workspace.setError)
@@ -279,8 +283,8 @@ export default function DashboardConnected() {
     setActiveHistoryId(null)
   }, [dirty, requestEditor, workspace])
 
-  const handleCreateRequestInCollection = useCallback((collectionId: string) => {
-    requestEditor.reset(collectionId)
+  const handleCreateRequestInCollection = useCallback((collectionId: string, folderId?: string | null) => {
+    requestEditor.reset(collectionId, folderId)
     setActiveNav('Collections')
     setActiveHistoryId(null)
   }, [requestEditor])
@@ -360,6 +364,7 @@ export default function DashboardConnected() {
         activeNav={activeNav}
         collections={workspace.collections}
         requests={workspace.requests}
+        folders={workspace.folders}
         examples={workspace.examples}
         activeRequestId={requestEditor.active?.id}
         onActiveNavChange={(nav) => {
@@ -381,7 +386,10 @@ export default function DashboardConnected() {
         onCreateRequestInCollection={handleCreateRequestInCollection}
         onDuplicateRequest={handleDuplicateRequest}
         onOpenCollectionSettings={id => setCollectionSettings({ id, tab: 'variables' })}
-        onRunCollection={id => { setRunnerCollectionId(id); setActiveNav('Runner'); setActiveHistoryId(null) }}
+        onRunCollection={id => { setRunnerCollectionId(id); setRunnerFolderId(null); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
+        onRunFolder={(collectionId, folderId) => { setRunnerCollectionId(collectionId); setRunnerFolderId(folderId); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
+        onOpenFolderSettings={setFolderSettingsId}
+        onRequestsChanged={requestEditor.syncRequests}
         onMockCollection={id => { setMockCollectionId(id); setActiveNav('Mocks'); setActiveHistoryId(null) }}
       />
       {activeNav === 'AI Assistant' ? (
@@ -398,8 +406,11 @@ export default function DashboardConnected() {
         />
       ) : activeNav === 'Runner' ? (
         <RunnerPanel
+          key={runnerKey}
           collections={workspace.collections}
           requests={workspace.requests}
+          folders={workspace.folders}
+          initialFolderId={runnerFolderId}
           environments={workspace.environments}
           initialCollectionId={runnerCollectionId}
           onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
@@ -425,6 +436,8 @@ export default function DashboardConnected() {
       ) : (
         <RequestWorkspace
         onOpenCollectionSettings={(id, tab) => setCollectionSettings({ id, tab })}
+        folders={workspace.folders}
+        onOpenFolderSettings={setFolderSettingsId}
         tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, method: t.draft.method, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
         activeEditorTabId={requestEditor.activeTabId}
         onSelectTab={requestEditor.setActiveTabId}
@@ -491,6 +504,19 @@ export default function DashboardConnected() {
     </div>
     <CookiesHost />
     <ExampleHost onChanged={workspace.load} onOpenRequest={id => { const req = workspace.requests.find(r => r.id === id); if (req) { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) } }} />
+    {folderSettingsId && workspace.folders.find(f => f.id === folderSettingsId) && (() => {
+      const folder = workspace.folders.find(f => f.id === folderSettingsId)!
+      return <FolderSettingsModal
+        key={folder.id}
+        folder={folder}
+        folders={workspace.folders}
+        collection={workspace.collections.find(c => c.id === folder.collection_id) || null}
+        requests={workspace.requests}
+        onClose={() => setFolderSettingsId(null)}
+        onSaved={workspace.load}
+        onOpenParent={(kind, id) => { setFolderSettingsId(null); if (kind === 'folder') setTimeout(() => setFolderSettingsId(id)); else setCollectionSettings({ id, tab: 'auth' }) }}
+      />
+    })()}
     {collectionSettings && workspace.collections.find(c => c.id === collectionSettings.id) && (
       <CollectionSettingsModal
         key={collectionSettings.id + collectionSettings.tab}

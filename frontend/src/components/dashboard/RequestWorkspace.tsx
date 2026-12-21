@@ -1,7 +1,7 @@
 import { Code2, Plus, Send, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import RequestEditor from '../../RequestEditor'
-import type { EnvironmentSummary, CollectionSummary, ExecutionResult, RequestDraft, RequestItem, WriteTestsResult, WrittenTest } from '../../types/api'
+import type { EnvironmentSummary, CollectionSummary, FolderItem, ExecutionResult, RequestDraft, RequestItem, WriteTestsResult, WrittenTest } from '../../types/api'
 import type { Diagnosis, DiagnosisFix } from './Diagnosis'
 import { UrlSyntaxLayer } from './UrlSyntaxLayer'
 import { ResponsePanel } from './ResponsePanel'
@@ -10,6 +10,7 @@ import { HistoryPanel } from './HistoryPanel'
 import { CodeSnippetModal } from './CodeSnippetModal'
 import { api } from '../../api'
 import { draftFromRequest } from '../../utils/requestSerialization'
+import { flatFolders, inheritedAuthSource } from '../../utils/folders'
 
 type RequestWorkspaceProps = {
   onOpenCollectionSettings?: (collectionId: string, tab: 'variables' | 'auth') => void
@@ -20,6 +21,8 @@ type RequestWorkspaceProps = {
   draft: RequestDraft
   requests: RequestItem[]
   collections: CollectionSummary[]
+  folders?: FolderItem[]
+  onOpenFolderSettings?: (folderId: string) => void
   environments: EnvironmentSummary[]
   loading: boolean
   working: boolean
@@ -54,6 +57,8 @@ const tabs = ['Params', 'Authorization', 'Headers', 'Body', 'Scripts', 'Settings
 
 export function RequestWorkspace({
   onOpenCollectionSettings,
+  folders = [],
+  onOpenFolderSettings,
   tabs: editorTabs,
   activeEditorTabId,
   onSelectTab,
@@ -91,6 +96,10 @@ export function RequestWorkspace({
   onSelectHistory
 }: RequestWorkspaceProps) {
   const [editingName, setEditingName] = useState(false)
+  const collectionFolders = draft.collection_id ? flatFolders(folders, draft.collection_id) : []
+  // a folder from another collection (or one that was deleted) counts as none
+  const draftFolderId = draft.folder_id && collectionFolders.some(f => f.folder.id === draft.folder_id) ? draft.folder_id : null
+  const authSource = inheritedAuthSource(folders, collections.find(c => c.id === draft.collection_id), draftFolderId)
   const nameInputRef = useRef<HTMLInputElement>(null)
   const tabStrip = useRef<HTMLDivElement>(null)
   // keep the active tab visible when it changes (e.g. a new tab opens past the right edge)
@@ -164,13 +173,26 @@ export function RequestWorkspace({
           Workspace <span>/</span> 
           <select 
             value={draft.collection_id || ''} 
-            onChange={e => onDraftChange({ ...draft, collection_id: e.target.value || null })}
+            onChange={e => onDraftChange({ ...draft, collection_id: e.target.value || null, folder_id: null })}
             aria-label="Request collection"
             style={{ background: 'transparent', border: 'none', fontSize: 'inherit', color: 'inherit', outline: 'none', cursor: 'pointer', padding: '0 4px', maxWidth: '150px', textOverflow: 'ellipsis' }}
           >
             <option value="">No collection</option>
             {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
+          {draft.collection_id && collectionFolders.length > 0 && <>
+            <span>/</span>
+            <select
+              value={draftFolderId || ''}
+              onChange={e => onDraftChange({ ...draft, folder_id: e.target.value || null })}
+              aria-label="Request folder"
+              title="Folder"
+              style={{ background: 'transparent', border: 'none', fontSize: 'inherit', color: 'inherit', outline: 'none', cursor: 'pointer', padding: '0 4px', maxWidth: '150px', textOverflow: 'ellipsis' }}
+            >
+              <option value="">No folder</option>
+              {collectionFolders.map(({ folder, depth }) => <option key={folder.id} value={folder.id}>{'\u00a0\u00a0'.repeat(depth)}{folder.name}</option>)}
+            </select>
+          </>}
           <span>/</span> 
           <span className="crumb-name-wrap">{editingName ? <input ref={nameInputRef} value={draft.name} onChange={event => setName(event.target.value)} onBlur={() => { setEditingName(false); if (dirty && !working) onSave(); }} onKeyDown={event => { if (event.key === 'Enter') { setEditingName(false); if (dirty && !working) onSave(); } else if (event.key === 'Escape') setEditingName(false); }} aria-label="Request name" /> : <strong className="crumb-name" role="button" tabIndex={0} onClick={() => setEditingName(true)} onKeyDown={event => { if (event.key === 'Enter') setEditingName(true) }} title="Click to edit request name">{draft.name || 'Untitled request'}</strong>}</span>
         </div>
@@ -187,7 +209,9 @@ export function RequestWorkspace({
       <div className="editor-host">
         <RequestEditor method={draft.method} activeTab={activeTab} value={draft.editor} onChange={editor => onDraftChange({ ...draft, editor })} loading={editorLoading} onAskAI={onAskAIPrompt && !aiBusy ? onAskAIPrompt : undefined}
           collection={collections.find(c => c.id === draft.collection_id) || null}
-          onEditCollection={draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
+          inheritSource={authSource}
+          onEditCollection={authSource?.kind === 'folder' && onOpenFolderSettings ? () => onOpenFolderSettings(authSource.id)
+            : draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
       </div>
         <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} onWriteTests={onWriteTests} onAddTests={onAddTests} draft={draft} onDiagnose={onDiagnose} onApplyFixes={onApplyFixes} />
       </section>

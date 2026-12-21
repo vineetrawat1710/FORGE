@@ -34,6 +34,7 @@ from app.core.exceptions import (
     RequestExecutionError,
     CollectionAccessDeniedError,
     CollectionNotFoundError,
+    FolderRuleError,
     ExportError,
     ImportLimitExceededError,
     ImportParseError,
@@ -46,6 +47,7 @@ from app.core.exceptions import (
     UsernameAlreadyExistsError,
 )
 from app.core.logging import get_logger
+from app.routers.folder_router import router as folder_router
 from app.routers.collection_router import router as collection_router
 from app.routers.ai_router import router as ai_router
 from app.routers.import_export_router import router as import_export_router
@@ -337,6 +339,7 @@ app.include_router(mock_router)
 app.include_router(mock_public_router)
 app.include_router(relay_router)
 app.include_router(collection_router)
+app.include_router(folder_router)
 app.include_router(request_router)
 app.include_router(history_router)
 app.include_router(import_export_router)
@@ -519,6 +522,12 @@ async def request_execution_error_handler(request: Request, exc: RequestExecutio
         }
         response = JSONResponse(status_code=400, content=content)
     return attach_request_id(response, request_id)
+
+
+@app.exception_handler(FolderRuleError)
+async def folder_rule_handler(request: Request, exc: FolderRuleError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("folder_rule", str(exc), request_id, 400), request_id)
 
 
 @app.exception_handler(CollectionNotFoundError)

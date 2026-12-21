@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Play, Square, X } from 'lucide-react'
 import { runCollection, type RunEvent, type RunResult, type RunSummary } from '../../api'
-import type { CollectionSummary, EnvironmentSummary, RequestItem } from '../../types/api'
+import type { CollectionSummary, EnvironmentSummary, FolderItem, RequestItem } from '../../types/api'
+import { flatFolders, folderPath, requestsInOrder } from '../../utils/folders'
 import { CollectionActions } from './EmptyBits'
 
 type Props = {
   collections: CollectionSummary[]
   requests: RequestItem[]
+  folders?: FolderItem[]
   environments: EnvironmentSummary[]
   initialCollectionId?: string | null
+  /** Run just this folder (and its folders) of the collection. */
+  initialFolderId?: string | null
   onOpenRequest?: (request: RequestItem) => void
 }
 
@@ -39,8 +43,9 @@ function parseCsv(text: string): Record<string, string>[] {
 
 const statusClass = (r: RunResult) => r.error || (r.status_code ?? 0) >= 400 || r.failed ? 'bad' : 'ok'
 
-export function RunnerPanel({ collections, requests, environments, initialCollectionId, onOpenRequest }: Props) {
+export function RunnerPanel({ collections, requests, folders = [], environments, initialCollectionId, initialFolderId, onOpenRequest }: Props) {
   const [collectionId, setCollectionId] = useState(initialCollectionId || collections[0]?.id || '')
+  const [folderId, setFolderId] = useState<string>(initialFolderId || '')
   const [order, setOrder] = useState<string[]>([])
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [environment, setEnvironment] = useState<string>('active')
@@ -64,9 +69,10 @@ export function RunnerPanel({ collections, requests, environments, initialCollec
   useEffect(() => { if (!collectionId && collections[0]) setCollectionId(collections[0].id) }, [collections, collectionId])
 
   const inCollection = useMemo(
-    () => requests.filter(r => r.collection_id === collectionId).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))),
-    [requests, collectionId],
+    () => collectionId ? requestsInOrder(requests, folders, collectionId, folderId && folders.some(f => f.id === folderId && f.collection_id === collectionId) ? folderId : null) : [],
+    [requests, folders, collectionId, folderId],
   )
+  const collectionFolders = useMemo(() => collectionId ? flatFolders(folders, collectionId) : [], [folders, collectionId])
   // Reset order/selection when the collection (or its requests) change.
   useEffect(() => {
     setOrder(inCollection.map(r => r.id))
@@ -158,11 +164,18 @@ export function RunnerPanel({ collections, requests, environments, initialCollec
           ) : <>
           <label className="runner-field">
             <span>Collection</span>
-            <select value={collectionId} onChange={e => setCollectionId(e.target.value)} disabled={running}>
+            <select value={collectionId} onChange={e => { setCollectionId(e.target.value); setFolderId('') }} disabled={running}>
               {!collections.length && <option value="">No collections yet</option>}
               {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </label>
+          {collectionFolders.length > 0 && <label className="runner-field">
+            <span>Folder</span>
+            <select value={folderId} onChange={e => setFolderId(e.target.value)} disabled={running}>
+              <option value="">Whole collection</option>
+              {collectionFolders.map(({ folder, depth }) => <option key={folder.id} value={folder.id}>{'\u00a0\u00a0'.repeat(depth)}{folder.name}</option>)}
+            </select>
+          </label>}
 
           <div className="runner-requests">
             <div className="runner-requests-head">
@@ -173,7 +186,7 @@ export function RunnerPanel({ collections, requests, environments, initialCollec
                 </button>
               )}
             </div>
-            {!inCollection.length && <p className="runner-empty">This collection has no saved requests.</p>}
+            {!inCollection.length && <p className="runner-empty">{folderId ? 'This folder has no saved requests.' : 'This collection has no saved requests.'}</p>}
             <ol>
               {order.filter(id => byId.has(id)).map((id, index) => {
                 const r = byId.get(id)!
@@ -182,7 +195,7 @@ export function RunnerPanel({ collections, requests, environments, initialCollec
                     <input type="checkbox" aria-label={`Include ${r.name}`} checked={selected.has(id)} disabled={running}
                       onChange={() => setSelected(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next })} />
                     <span className={`runner-method m-${r.method.toLowerCase()}`}>{r.method}</span>
-                    <span className="runner-name" title={r.url}>{r.name}</span>
+                    <span className="runner-name" title={[...folderPath(folders, r.folder_id).map(f => f.name), r.url].join(' / ')}>{r.name}</span>
                     <span className="runner-move">
                       <button type="button" aria-label="Move up" disabled={running || index === 0} onClick={() => move(index, -1)}><ArrowUp size={12} /></button>
                       <button type="button" aria-label="Move down" disabled={running || index === order.length - 1} onClick={() => move(index, 1)}><ArrowDown size={12} /></button>

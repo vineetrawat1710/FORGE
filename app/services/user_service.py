@@ -150,6 +150,9 @@ class UserService:
         for request in self.db.query(Request).filter(Request.user_id == user.id).all():
             self.db.delete(request)  # ORM cascade removes headers, params and auth
         self.db.flush()
+        from app.models.folder import Folder
+        self.db.query(Folder).filter(Folder.user_id == user.id).update({Folder.parent_id: None}, synchronize_session=False)
+        self.db.query(Folder).filter(Folder.user_id == user.id).delete(synchronize_session=False)
         self.db.query(Collection).filter(Collection.user_id == user.id).delete(synchronize_session=False)
         self.db.query(Environment).filter(Environment.user_id == user.id).delete(synchronize_session=False)
         self.db.delete(user)  # cascades to AI conversations and messages

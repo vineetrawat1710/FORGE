@@ -396,7 +396,7 @@ class ExecutionService:
             console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="INFO", message=f"Body: {what}, {len(content or b'')} bytes"))
         return content, ({"Content-Type": content_type} if content_type else {})
 
-    def _effective_auth(self, request: Request, inherited_auth: dict | None, console_logs: list[ConsoleLog] | None) -> Any:
+    def _effective_auth(self, request: Request, inherited_auth: dict | None, console_logs: list[ConsoleLog] | None, inherited_from: str = "the collection") -> Any:
         auth: Any = request.authorization
         if auth is not None and auth.type == AuthorizationType.INHERIT.value:
             if not inherited_auth or inherited_auth.get("type") in (None, AuthorizationType.NONE.value, AuthorizationType.INHERIT.value):
@@ -404,7 +404,7 @@ class ExecutionService:
             auth = SimpleNamespace(**auth_values(inherited_auth))
             if console_logs is not None:
                 label = {"api_key": "API key", "oauth2": "OAuth 2.0", "awsv4": "AWS Signature"}.get(auth.type, auth.type)
-                console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="INFO", message=f"Auth inherited from the collection ({label})"))
+                console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="INFO", message=f"Auth inherited from {inherited_from} ({label})"))
         if auth is None or auth.type == AuthorizationType.NONE.value:
             return None
         return auth
@@ -486,7 +486,7 @@ class ExecutionService:
             return headers, params, SimpleNamespace(aws=aws)
         raise RequestExecutionError("Unsupported authorization configuration.")
 
-    def _build_request(self, request: Request, variables: dict[str, dict[str, Any]] | None, console_logs: list[ConsoleLog] | None = None, inherited_auth: dict | None = None) -> PreparedRequest:
+    def _build_request(self, request: Request, variables: dict[str, dict[str, Any]] | None, console_logs: list[ConsoleLog] | None = None, inherited_auth: dict | None = None, inherited_from: str = "the collection") -> PreparedRequest:
         # Same rule as the editor: a missing scheme is added after variables are filled in, so a
         # saved request (collection runner, agent) behaves exactly like the one you sent by hand.
         url = _with_default_scheme(self._resolve_nested((request.url or "").strip(), variables, console_logs))
@@ -495,7 +495,7 @@ class ExecutionService:
             console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="INFO", message="URL security validation passed"))
         headers = self._serialize_headers(request, variables, console_logs)
         params = self._serialize_query_parameters(request, variables, console_logs)
-        auth = self._effective_auth(request, inherited_auth, console_logs)
+        auth = self._effective_auth(request, inherited_auth, console_logs, inherited_from)
         headers, params, flow = self._apply_authorization(auth, headers, params, variables, console_logs)
         body, body_headers = self._serialize_body(request, variables, console_logs)
         for key, value in body_headers.items():
@@ -633,6 +633,13 @@ class ExecutionService:
         self._verify_owner(request, user.id)
         return await self._execute_request_obj(user, request)
 
+    def _own_folder(self, user: User, collection_id, folder_id):
+        if folder_id is None or collection_id is None:
+            return None
+        from app.models.folder import Folder
+        folder = self.db.get(Folder, folder_id)
+        return folder.id if folder is not None and folder.user_id == user.id and folder.collection_id == collection_id else None
+
     def build_transient_request(self, user: User, draft: RequestDraft) -> Request:
         """In-memory Request (never added to the session) built from editor state. If the draft
         belongs to a saved request, history is linked to it after an ownership check."""
@@ -645,6 +652,7 @@ class ExecutionService:
             id=request_id,
             user_id=user.id,
             collection_id=draft.collection_id,
+            folder_id=self._own_folder(user, draft.collection_id, draft.folder_id),
             method=draft.method.value if hasattr(draft.method, "value") else str(draft.method),
             url=_with_default_scheme(draft.url),
             body=draft.body if draft.body_type != BodyType.NONE else None,
@@ -672,6 +680,13 @@ class ExecutionService:
             active_env = self._get_active_environment(user.id)
         variables = active_env.variables if active_env else None
         collection = self._collection_for(request, user)
+        from app.services.folder_service import chained_script, folder_chain, inherited_auth
+        folder_id = getattr(request, "folder_id", None)
+        chain = folder_chain(self.db, folder_id) if collection is not None and folder_id is not None else []
+        chain = [f for f in chain if f.user_id == user.id and f.collection_id == collection.id] if chain else []
+        parent_auth, parent_label, auth_holder = inherited_auth(chain, collection)
+        pre_script = chained_script(chain, request.pre_request_script, "prerequest")
+        test_script = chained_script(chain, request.test_script, "test")
         owner = self.db.get(User, user.id)  # globals live on the account row
         variables = _layer_under(owner.global_variables if owner is not None else None, _with_collection_variables(collection, variables))
         if run is not None:
@@ -703,9 +718,11 @@ class ExecutionService:
         test_results: list[dict[str, Any]] = []
         script_error: str | None = None
         pre_result: ScriptResult | None = None
-        if has_script(request.pre_request_script):
+        if chain:
+            console_logs.append(ConsoleLog(timestamp=started_at, level="INFO", message="Folder: " + " / ".join(f.name for f in chain)))
+        if has_script(pre_script):
             pre_result = await run_script_async(
-                "prerequest", request.pre_request_script,
+                "prerequest", pre_script,
                 request=self._script_request_view(request),
                 environment=self._env_values(variables),
                 environment_name=active_env.name if active_env else None,
@@ -732,11 +749,13 @@ class ExecutionService:
         duration_ms = 0.0
         
         from app.services.oauth_service import refresh_if_expired  # here: oauth_service imports this module
-        refreshed_auth = await refresh_if_expired(self, user, request, collection, console_logs)
+        refreshed_auth = await refresh_if_expired(self, user, request, auth_holder, console_logs)
+        if auth_holder is not None and isinstance(getattr(auth_holder, "auth", None), dict):
+            parent_auth = auth_holder.auth  # a refresh saved a new token there
         try:
             if pre_result is not None and pre_result.error:
                 raise RequestExecutionError(f"Pre-request script error: {pre_result.error}")
-            prepared = self._build_request(request, variables, console_logs, inherited_auth=collection.auth if collection is not None else None)
+            prepared = self._build_request(request, variables, console_logs, inherited_auth=parent_auth, inherited_from=parent_label)
             if pre_result is not None and pre_result.request:
                 self._apply_script_request(prepared, request, pre_result.request, variables, console_logs)
             console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="REQUEST", message="Request sent"))
@@ -810,9 +829,9 @@ class ExecutionService:
                 raise ResponseTooLargeError("Response too large.")
             response_body = body_bytes.decode(response.encoding or "utf-8", errors="replace")
 
-            if has_script(request.test_script):
+            if has_script(test_script):
                 test_result = await run_script_async(
-                    "test", request.test_script,
+                    "test", test_script,
                     request=self._script_request_view(request),
                     response={
                         "code": status_code, "status": reason_phrase, "headers": response_headers,

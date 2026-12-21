@@ -16,7 +16,7 @@ export type Diagnosis = {
   source: 'checks' | 'ai'
 }
 
-const AUTH_LABELS: Record<string, string> = { none: 'No auth', bearer: 'Bearer token', basic: 'Basic auth', api_key: 'API key', inherit: 'Inherit from collection', oauth2: 'OAuth 2.0', digest: 'Digest', awsv4: 'AWS Signature' }
+const AUTH_LABELS: Record<string, string> = { none: 'No auth', bearer: 'Bearer token', basic: 'Basic auth', api_key: 'API key', inherit: 'Inherit auth from parent', oauth2: 'OAuth 2.0', digest: 'Digest', awsv4: 'AWS Signature' }
 const BODY_LABELS: Record<string, string> = { none: 'None', json: 'JSON', text: 'Text', form: 'Form URL-encoded', multipart: 'Form data', xml: 'XML', graphql: 'GraphQL', binary: 'Binary' }
 
 const rowValue = (rows: RequestRow[], key: string) => rows.find(r => r.enabled !== false && r.key.trim().toLowerCase() === key.toLowerCase())?.value

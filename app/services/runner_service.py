@@ -50,6 +50,8 @@ class CollectionRunner:
         in_collection = list(self.db.execute(
             select(Request).where(Request.collection_id == collection_id, Request.user_id == user.id).order_by(Request.created_at.asc())
         ).scalars())
+        from app.services.folder_service import sidebar_order
+        in_collection = sidebar_order(self.db, collection_id, in_collection, options.folder_id)
         if options.request_ids:
             by_id = {r.id: r for r in in_collection}
             missing = [str(i) for i in options.request_ids if i not in by_id]

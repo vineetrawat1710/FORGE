@@ -165,14 +165,16 @@ def parse_token_answer(status_code: int, raw: bytes) -> OAuth2TokenResponse:
 
 
 def oauth_source(request, collection) -> tuple[str, object] | None:
-    """Where the OAuth 2.0 auth of a send lives: the request itself, or the collection it inherits from."""
+    """Where the OAuth 2.0 auth of a send lives: the request itself, or the folder or collection it inherits from
+    (`collection` is whatever the request inherits from: a Folder or a Collection)."""
     auth = getattr(request, "authorization", None)
     kind = getattr(auth, "type", None)
     kind = kind.value if hasattr(kind, "value") else kind
     if kind == "oauth2":
         return "request", auth
     if kind == "inherit" and collection is not None and isinstance(collection.auth, dict) and collection.auth.get("type") == "oauth2":
-        return "collection", collection
+        from app.models.folder import Folder
+        return ("folder" if isinstance(collection, Folder) else "collection"), collection
     return None
 
 
@@ -187,7 +189,7 @@ async def refresh_if_expired(service, user, request, collection, console_logs) -
     if source is None:
         return None
     where, holder = source
-    auth = holder.auth if where == "collection" else holder
+    auth = holder.auth if where in ("collection", "folder") else holder
     options = dict((auth.get("options") if isinstance(auth, dict) else auth.options) or {})
     expires_at = str(options.get("expires_at") or "")
     builtin = options.get("provider") if options.get("builtin") == "true" and options.get("provider") in ("github", "google") else None
@@ -210,7 +212,7 @@ async def refresh_if_expired(service, user, request, collection, console_logs) -
         options["expires_at"] = str(fresh.expires_at)
     else:
         options.pop("expires_at", None)
-    if where == "collection":
+    if where in ("collection", "folder"):
         holder.auth = {**holder.auth, "token": fresh.access_token, "options": options}
     else:
         auth.token, auth.options = fresh.access_token, options
@@ -224,5 +226,5 @@ async def refresh_if_expired(service, user, request, collection, console_logs) -
         service.db.commit()
     except Exception:  # pragma: no cover - the send still goes out with the new token
         service.db.rollback()
-    console_logs.append(ConsoleLog(timestamp=now, level="INFO", message=f"OAuth 2.0: the access token had expired, so Forge refreshed it ({'collection' if where == 'collection' else 'this request'})."))
+    console_logs.append(ConsoleLog(timestamp=now, level="INFO", message=f"OAuth 2.0: the access token had expired, so Forge refreshed it ({'this request' if where == 'request' else where})."))
     return {"scope": where, "token": fresh.access_token, "options": options}

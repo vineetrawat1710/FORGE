@@ -21,6 +21,21 @@ class ParsedRequest:
     pre_request_script: str | None = None
     test_script: str | None = None
     examples: list = field(default_factory=list)  # Postman item.response[] as written
+    folder: str | None = None  # key of the ParsedFolder it is in (None = top of the collection)
+
+
+@dataclass
+class ParsedFolder:
+    key: str
+    parent: str | None
+    name: str
+    description: str | None = None
+    auth: dict | None = None  # Postman format; None = inherit
+    pre_request_script: str | None = None
+    test_script: str | None = None
+
+
+MAX_FOLDER_DEPTH = 5
 
 
 def _event_scripts(node: dict) -> dict[str, str]:
@@ -57,6 +72,7 @@ class ParsedCollection:
     requests: list[ParsedRequest]
     folders_count: int = 0
     auth: dict | None = None  # collection-level auth, Postman format
+    folders: list[ParsedFolder] = field(default_factory=list)  # parents before children
 
 
 def _load_document(content: str) -> dict:
@@ -80,16 +96,32 @@ def parse_postman_collection(content: str) -> ParsedCollection:
         variables[str(item["key"])] = {"value": item.get("value"), "secret": False, "enabled": item.get("disabled") is not True}
 
     requests: list[ParsedRequest] = []
+    folders: list[ParsedFolder] = []
     folders_count = 0
 
-    def walk_items(items, inherited: list[tuple[str, dict[str, str]]], folder_auth: dict | None = None):
+    def own_auth_of(node) -> dict | None:
+        auth = node.get("auth")
+        return auth if isinstance(auth, dict) and auth.get("type") not in (None, "inherit") else None
+
+    def walk_items(items, inherited: list[tuple[str, dict[str, str]]], folder_auth: dict | None = None, parent: str | None = None, depth: int = 0):
+        """Folders are kept, with their auth and scripts, up to MAX_FOLDER_DEPTH. Deeper ones are folded into their
+        level-5 parent: their auth is copied onto the requests that inherit it and their scripts are prepended."""
         nonlocal folders_count
         for item in items or []:
+            if not isinstance(item, dict):
+                continue
             if "item" in item:
                 folders_count += 1
-                # Folders are flattened, so a folder's own auth is copied onto the requests that inherit it.
-                own_auth = item.get("auth") if isinstance(item.get("auth"), dict) and item["auth"].get("type") != "inherit" else folder_auth
-                walk_items(item.get("item"), inherited + [(f"From folder \"{item.get('name', '')}\"", _event_scripts(item))], own_auth)
+                if depth < MAX_FOLDER_DEPTH:
+                    scripts = _event_scripts(item)
+                    key = str(len(folders))
+                    description = item.get("description") if isinstance(item.get("description"), str) else None
+                    folders.append(ParsedFolder(key=key, parent=parent, name=str(item.get("name") or "Folder"), description=description,
+                                                auth=own_auth_of(item), pre_request_script=scripts.get("prerequest"), test_script=scripts.get("test")))
+                    walk_items(item.get("item"), inherited, None, key, depth + 1)
+                else:
+                    walk_items(item.get("item"), inherited + [(f"From folder \"{item.get('name', '')}\"", _event_scripts(item))],
+                               own_auth_of(item) or folder_auth, parent, depth + 1)
                 continue
             own = _event_scripts(item)
             request = item.get("request") or {}
@@ -122,6 +154,7 @@ def parse_postman_collection(content: str) -> ParsedCollection:
                     pre_request_script=_join_scripts(*[(label, s.get("prerequest")) for label, s in inherited], ("", own.get("prerequest"))),
                     test_script=_join_scripts(*[(label, s.get("test")) for label, s in inherited], ("", own.get("test"))),
                     examples=[r for r in (item.get("response") or []) if isinstance(r, dict)][:50],
+                    folder=parent,
                 )
             )
 
@@ -134,4 +167,5 @@ def parse_postman_collection(content: str) -> ParsedCollection:
         requests=requests,
         folders_count=folders_count,
         auth=doc.get("auth") if isinstance(doc.get("auth"), dict) else None,
+        folders=folders,
     )

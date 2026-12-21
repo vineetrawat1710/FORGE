@@ -1,7 +1,7 @@
 """OpenAPI 3.x and Swagger 2.0 -> a Forge collection.
 
 What a person gets after importing, without editing anything:
-- one request per operation, ordered by tag, named by its summary;
+- one request per operation, in a folder per tag (as Postman does), named by its summary;
 - URLs as {{baseUrl}}/pets/{{petId}}; baseUrl and every path parameter are collection variables,
   filled with the spec's example/default when it has one;
 - query and header parameters as rows (required ones on, optional ones off), with their descriptions;
@@ -22,7 +22,7 @@ from urllib.parse import urljoin
 import yaml
 
 from app.core.exceptions import ImportParseError, ImportValidationError
-from app.utils.postman_parser import ParsedCollection, ParsedRequest
+from app.utils.postman_parser import ParsedCollection, ParsedFolder, ParsedRequest
 
 METHODS = ("get", "post", "put", "patch", "delete", "head", "options")
 MAX_REF_DEPTH = 40
@@ -404,7 +404,7 @@ def parse_openapi_document(content: str, source_url: str | None = None) -> Parse
             if len(name) + len(suffix) > 120:  # the database keeps 120 characters
                 name = name[: 119 - len(suffix)].rstrip() + "…"
             name += suffix
-            description_parts = ([str(op["description"]).strip()] if op.get("description") else []) + ([f"Tag: {tag}"] if tag else [])
+            description_parts = [str(op["description"]).strip()] if op.get("description") else []
             found.append((
                 tag_order.index(tag) if tag in tag_order else len(tag_order) + (0 if tag else 1),
                 len(found),
@@ -415,11 +415,20 @@ def parse_openapi_document(content: str, source_url: str | None = None) -> Parse
                     body=body, authorization=auth,
                     description="\n\n".join(description_parts)[:5000] or None,
                     examples=examples,
+                    folder=tag or None,
                 ),
             ))
     if not found:
         raise ImportValidationError("The document has no operations under paths.")
     found.sort(key=lambda item: (item[0], item[1]))
+    # one folder per tag, in the spec's tag order (then first use); untagged operations stay at the top
+    tag_text = {str(t.get("name")): t.get("description") for t in doc.get("tags") or [] if isinstance(t, dict)}
+    folders: list[ParsedFolder] = []
+    for _, _, request in found:
+        if request.folder and all(f.key != request.folder for f in folders):
+            text = tag_text.get(request.folder)
+            folders.append(ParsedFolder(key=request.folder, parent=None, name=request.folder[:120],
+                                        description=str(text).strip()[:255] if isinstance(text, str) and text.strip() else None))
     return ParsedCollection(
         name=str(info.get("title") or "Imported API")[:120],
         description=(str(info.get("description")).strip()[:5000] if info.get("description") else None),
@@ -427,4 +436,6 @@ def parse_openapi_document(content: str, source_url: str | None = None) -> Parse
         variables=variables,
         requests=[item[2] for item in found],
         auth=collection_auth,
+        folders=folders,
+        folders_count=len(folders),
     )

@@ -67,8 +67,8 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     }
   }, [tabs, setGlobalError])
 
-  const reset = useCallback((collectionId?: string | null) => {
-    const nextDraft = defaultDraft(collectionId)
+  const reset = useCallback((collectionId?: string | null, folderId?: string | null) => {
+    const nextDraft = defaultDraft(collectionId, folderId)
     const newTab: EditorTab = {
       tabId: crypto.randomUUID(),
       active: null,
@@ -230,9 +230,31 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, draft: nextDraft } : t))
   }, [])
 
+  /** Requests were moved or deleted from the sidebar: keep open tabs in step (a move is not an unsaved change). */
+  const syncRequests = useCallback((change: { deleted?: string[]; moved?: { id: string; collection_id: string | null; folder_id: string | null }[] }) => {
+    const deleted = new Set(change.deleted || [])
+    const moved = new Map((change.moved || []).map(m => [m.id, m]))
+    setTabs(prev => {
+      const next = prev.flatMap(t => {
+        const id = t.active?.id
+        if (!id) return [t]
+        if (deleted.has(id)) return []
+        const m = moved.get(id)
+        if (!m) return [t]
+        const place = { collection_id: m.collection_id, folder_id: m.folder_id }
+        let saved = t.savedFingerprint
+        try { saved = fingerprint({ ...JSON.parse(t.savedFingerprint), ...place }) } catch { /* keep */ }
+        return [{ ...t, active: { ...t.active!, ...place }, draft: { ...t.draft, ...place }, savedFingerprint: saved }]
+      })
+      if (activeTabId && !next.some(t => t.tabId === activeTabId)) setActiveTabId(next[next.length - 1]?.tabId || null)
+      return next
+    })
+  }, [activeTabId])
+
   return {
     tabs,
     activeTabId,
+    syncRequests,
     setActiveTabId,
     closeTab,
     

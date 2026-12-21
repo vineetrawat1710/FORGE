@@ -63,11 +63,12 @@ export const editorPayload = (editor: RequestEditorValue) => ({
   test_script: editor.test_script?.trim() ? editor.test_script : null,
 })
 
-export const defaultDraft = (collectionId?: string | null): RequestDraft => ({
+export const defaultDraft = (collectionId?: string | null, folderId?: string | null): RequestDraft => ({
   name: 'Untitled request',
   method: 'GET',
   url: '',
   collection_id: collectionId || null,
+  folder_id: collectionId ? folderId || null : null,
   editor: defaultEditorValue(),
 })
 
@@ -76,14 +77,25 @@ export const draftFromRequest = (request: RequestItem): RequestDraft => ({
   method: request.method,
   url: request.url,
   collection_id: request.collection_id || null,
+  folder_id: request.folder_id || null,
   editor: editorFromRequest(request),
 })
+
+/** The folder a draft is in. Moving it to another collection leaves its folder behind. */
+const draftFolder = (draft: RequestDraft, active: RequestItem | null, collectionId: string | null): string | null => {
+  if (!collectionId) return null
+  if (draft.folder_id !== undefined && (draft.collection_id === undefined || draft.collection_id === collectionId)) return draft.folder_id
+  return active && active.collection_id === collectionId ? active.folder_id || null : null
+}
+
+const draftCollection = (draft: RequestDraft, active: RequestItem | null) => draft.collection_id !== undefined ? draft.collection_id : (active?.collection_id || null)
 
 export const savePayloadFromDraft = (draft: RequestDraft, active: RequestItem | null): RequestSavePayload => ({
   name: draft.name.trim() || 'Untitled request',
   method: draft.method,
   url: draft.url,
-  collection_id: draft.collection_id !== undefined ? draft.collection_id : (active?.collection_id || null),
+  collection_id: draftCollection(draft, active),
+  folder_id: draftFolder(draft, active, draftCollection(draft, active)),
   environment_id: active?.environment_id || null,
   is_favorite: active?.is_favorite || false,
   ...editorPayload(draft.editor),
@@ -92,7 +104,8 @@ export const savePayloadFromDraft = (draft: RequestDraft, active: RequestItem | 
 /** Payload for POST /requests/execute: runs exactly what is in the editor, saved or not. */
 export const executionPayloadFromDraft = (draft: RequestDraft, active: RequestItem | null) => ({
   request_id: active?.id || null,
-  collection_id: draft.collection_id !== undefined ? draft.collection_id : (active?.collection_id || null),
+  collection_id: draftCollection(draft, active),
+  folder_id: draftFolder(draft, active, draftCollection(draft, active)),
   method: draft.method,
   url: draft.url.trim(),
   ...editorPayload(draft.editor),

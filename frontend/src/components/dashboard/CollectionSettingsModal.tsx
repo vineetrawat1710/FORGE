@@ -68,7 +68,7 @@ export function CollectionSettingsModal({ collection, requests, initialTab = 'va
             <VariablesTable state={vars} onEdit={() => setError('')} />
             <p className="collection-settings-note">Values are saved with the collection and included when you export it. Keep real secrets in an environment instead.</p>
           </> : <>
-            <p className="collection-settings-intro">Requests whose auth is set to <b>Inherit from collection</b> use this. {inRequests.length ? <>Right now that is <b>{inheriting} of {inRequests.length}</b> request{inRequests.length === 1 ? '' : 's'}.</> : null}</p>
+            <p className="collection-settings-intro">Requests and folders whose auth is set to <b>Inherit auth from parent</b> use this (unless a folder they are in has its own). {inRequests.length ? <>Right now that is <b>{inheriting} of {inRequests.length}</b> request{inRequests.length === 1 ? '' : 's'}.</> : null}</p>
             <AuthorizationEditor value={auth} onChange={value => { setError(''); setAuth(value) }} allowInherit={false} collection={collection} />
           </>}
         </div>

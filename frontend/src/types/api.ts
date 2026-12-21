@@ -6,10 +6,24 @@ export type CollectionSummary = {
   id: string
   name: string
   description?: string | null
-  /** Shared by requests whose auth is "Inherit from collection". */
+  /** Shared by requests and folders whose auth is "Inherit auth from parent". */
   auth?: RequestAuthorization | null
   /** {{name}} values for every request in the collection (an active environment's value wins). */
   variables?: CollectionVariable[]
+}
+
+/** A folder inside a collection. Folders nest (up to 5 deep) and have their own auth and scripts. */
+export type FolderItem = {
+  id: string
+  collection_id: string
+  parent_id: string | null
+  name: string
+  description?: string | null
+  /** null = inherit from the parent folder or the collection */
+  auth?: RequestAuthorization | null
+  pre_request_script?: string | null
+  test_script?: string | null
+  created_at?: string
 }
 
 export type EnvironmentSummary = {
@@ -39,6 +53,7 @@ export type RequestItem = {
   method: string
   url: string
   collection_id?: string | null
+  folder_id?: string | null
   created_at?: string
   environment_id?: string | null
   body?: string | null
@@ -121,6 +136,7 @@ export type RequestDraft = {
   method: string
   url: string
   collection_id?: string | null
+  folder_id?: string | null
   editor: RequestEditorValue
 }
 
@@ -129,6 +145,7 @@ export type RequestSavePayload = {
   method: string
   url: string
   collection_id: string | null
+  folder_id: string | null
   environment_id: string | null
   is_favorite: boolean
   description: string | null

@@ -14,7 +14,8 @@ MAX_RUN_EXECUTIONS = 1000  # iterations x requests
 class CollectionRunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    request_ids: list[UUID] | None = Field(default=None, max_length=200, description="Requests to run, in order. Default: the whole collection, oldest first.")
+    request_ids: list[UUID] | None = Field(default=None, max_length=200, description="Requests to run, in order. Default: the whole collection (or folder), in sidebar order.")
+    folder_id: UUID | None = Field(default=None, description="Run only this folder of the collection (with its folders).")
     environment_id: UUID | None = Field(default=None, description="Environment to run with. Omit to use the active one.")
     use_no_environment: bool = Field(default=False, description="Run without any environment.")
     iterations: int = Field(default=1, ge=1, le=MAX_ITERATIONS)

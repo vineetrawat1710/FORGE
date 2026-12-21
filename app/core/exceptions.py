@@ -148,3 +148,12 @@ class MockNotFoundError(Exception):
 
 class MockLimitError(ValueError):
     """Too many mock servers."""
+
+
+class FolderNotFoundError(CollectionNotFoundError):
+    pass
+
+
+class FolderRuleError(CollectionError):
+    """A folder change that cannot be made (too deep, into itself, another collection's folder...)."""
+    pass

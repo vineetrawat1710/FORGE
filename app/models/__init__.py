@@ -5,6 +5,7 @@ from app.models.request import Request, RequestHeader, RequestQueryParameter, Re
 from app.models.ai import AIConversation, AIMessage
 from app.models.mock import MockServer
 from app.models.user_identity import UserIdentity
+from app.models.folder import Folder
 
 __all__ = [
     "User",
@@ -21,4 +22,5 @@ __all__ = [
     "AIMessage",
     "MockServer",
     "UserIdentity",
+    "Folder",
 ]

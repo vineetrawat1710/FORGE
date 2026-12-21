@@ -97,6 +97,7 @@ class RequestService:
             id=request.id,
             user_id=request.user_id,
             collection_id=request.collection_id,
+            folder_id=request.folder_id,
             environment_id=request.environment_id,
             name=request.name,
             description=request.description,
@@ -119,9 +120,12 @@ class RequestService:
 
     def create(self, user: User, payload: RequestCreate) -> RequestResponse:
         self._ensure_environment_owner(payload.environment_id, user.id)
+        from app.services.folder_service import FolderService
+        FolderService(self.db).check_target(user, payload.collection_id, payload.folder_id)
         request = Request(
             user_id=user.id,
             collection_id=payload.collection_id,
+            folder_id=payload.folder_id,
             environment_id=payload.environment_id,
             name=payload.name,
             description=payload.description,
@@ -167,6 +171,16 @@ class RequestService:
             data["url"] = str(data["url"])
         if "body_type" in data and data["body_type"] is not None:
             data["body_type"] = data["body_type"].value
+        if "collection_id" in data or "folder_id" in data:
+            from app.models.folder import Folder
+            from app.services.folder_service import FolderService
+            collection_id = data.get("collection_id", request.collection_id)
+            folder_id = data.get("folder_id", request.folder_id)
+            if "folder_id" not in data and folder_id is not None:  # moved to another collection: leave a folder that is not in it
+                current = self.db.get(Folder, folder_id)
+                if current is None or current.collection_id != collection_id:
+                    data["folder_id"] = folder_id = None
+            FolderService(self.db).check_target(user, collection_id, folder_id)
         for key, value in data.items():
             setattr(request, key, value)
         if payload.headers is not None:
@@ -206,6 +220,7 @@ class RequestService:
             "pre_request_script": request.pre_request_script,
             "test_script": request.test_script,
             "collection_id": request.collection_id,
+            "folder_id": request.folder_id,
             "environment_id": request.environment_id,
         }
 
@@ -243,6 +258,10 @@ class RequestService:
             counter += 1
             
         new_data["name"] = final_name
+
+        from app.services.folder_service import FolderService
+        if new_data.get("folder_id") is not None:
+            FolderService(self.db).check_target(user, new_data.get("collection_id"), new_data["folder_id"])
 
         # Create new Request
         new_request = Request(user_id=user.id, **new_data)
