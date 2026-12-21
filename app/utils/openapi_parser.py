@@ -352,9 +352,11 @@ def parse_openapi_document(content: str, source_url: str | None = None) -> Parse
             url = "{{baseUrl}}" + re.sub(r"\{([^}/]+)\}", lambda m: "{{" + _var_name(m.group(1)) + "}}", path)
             headers, query, form = [], [], []
             for (where, name), p in params.items():
+                if len(name) > 255:
+                    continue
                 description = (str(p.get("description") or "").strip() or None)
                 description = description[:250] if description else None
-                value = _param_value(p, refs)
+                value = _param_value(p, refs)[:2048]
                 if where == "path":
                     var = _var_name(name)
                     if not variables.get(var, {}).get("value"):
@@ -397,9 +399,11 @@ def parse_openapi_document(content: str, source_url: str | None = None) -> Parse
 
             tags = op.get("tags") if isinstance(op.get("tags"), list) else []
             tag = str(tags[0]) if tags else ""
-            name = str(op.get("summary") or op.get("operationId") or f"{method.upper()} {path}").strip()[:200]
-            if op.get("deprecated"):
-                name = f"{name} (deprecated)"
+            name = str(op.get("summary") or op.get("operationId") or f"{method.upper()} {path}").strip()
+            suffix = " (deprecated)" if op.get("deprecated") else ""
+            if len(name) + len(suffix) > 120:  # the database keeps 120 characters
+                name = name[: 119 - len(suffix)].rstrip() + "…"
+            name += suffix
             description_parts = ([str(op["description"]).strip()] if op.get("description") else []) + ([f"Tag: {tag}"] if tag else [])
             found.append((
                 tag_order.index(tag) if tag in tag_order else len(tag_order) + (0 if tag else 1),

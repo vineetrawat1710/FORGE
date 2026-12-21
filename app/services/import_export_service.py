@@ -41,9 +41,12 @@ class ImportExportService:
         body_type = BodyType(kind)
         examples = [e for e in (postman_examples.from_postman(r) for r in getattr(parsed, "examples", []) or []) if e]
         auth = auth_from_postman(parsed.authorization)
+        # the database keeps names to 120 characters and descriptions to 255: cut long ones from big specs/collections
+        name = (parsed.name or "Request").strip()
+        description = (parsed.description or "").strip()
         payload = RequestCreate(
-            name=parsed.name,
-            description=parsed.description,
+            name=name if len(name) <= 120 else name[:119].rstrip() + "…",
+            description=(description if len(description) <= 255 else description[:254].rstrip() + "…") or None,
             method=parsed.method,
             url=parsed.url,
             body=body,
@@ -92,7 +95,8 @@ class ImportExportService:
             while self.db.query(Collection).filter(Collection.user_id == user.id, Collection.name == name).first():
                 name = f"{base_name} {counter}"
                 counter += 1
-            collection = Collection(user_id=user.id, name=name, description=description, is_favorite=False)
+            text = (description or "").strip()  # the column keeps 255 characters (long spec descriptions are common)
+            collection = Collection(user_id=user.id, name=name[:120], description=(text if len(text) <= 255 else text[:254].rstrip() + "…") or None, is_favorite=False)
             self.db.add(collection)
             self.db.flush()
         # The sidebar lists newest first: stamp the first request newest so the file's order is kept.
