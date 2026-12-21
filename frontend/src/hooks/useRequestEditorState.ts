@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react'
-import { api } from '../api'
+import { api, executeWithHelper } from '../api'
+import { helperCode, helperReady } from '../localHelper'
 import { getPrefs } from '../prefs'
 import type { ExecutionResult, RequestDraft, RequestItem } from '../types/api'
 import { defaultDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
@@ -185,10 +186,14 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
           setGlobalError(`Sent, but not saved: ${error instanceof Error ? error.message : 'unable to save.'}`)
         }
       }
-      const result = await api.requests.executeDraft(executionPayloadFromDraft(draft, active))
+      const payload = executionPayloadFromDraft(draft, active)
+      const result = await helperReady() ? await executeWithHelper(payload) : await api.requests.executeDraft(payload)
       setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: result } : t))
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Request execution failed.'
+      let message = error instanceof Error ? error.message : 'Request execution failed.'
+      if (/not allowed/i.test(message) && !helperCode()) {
+        message += ' Forge runs in the cloud, so it cannot reach localhost or your local network by itself. Start the Forge local helper on your computer (Settings > Local helper) to send it from there.'
+      }
       const details = (error as { details?: { console_logs?: ExecutionResult['console_logs']; duration_ms?: number } } | null)?.details
       if (details?.console_logs?.length) {
         // The request failed before a response (DNS, connection, unresolved variable…): show it in the response pane with its console.

@@ -55,6 +55,7 @@ from app.routers.cookie_router import router as cookie_router
 from app.routers.oauth_router import router as oauth_router
 from app.routers.example_router import router as example_router
 from app.routers.mock_router import router as mock_router, public_router as mock_public_router
+from app.routers.relay_router import router as relay_router
 from app.routers.request_router import router as request_router
 from app.routers.user_router import router as auth_router
 from app.routers.history_router import router as history_router
@@ -192,7 +193,9 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
                 size = int(content_length)
             except ValueError:
                 size = 0
-            if size > settings.max_request_size:
+            # the local helper posts responses as base64 (a third larger), up to the response size limit
+            limit = settings.max_response_size * 4 // 3 + 65536 if request.url.path.startswith("/api/v1/relay/") else settings.max_request_size
+            if size > limit:
                 raise HTTPException(status_code=413, detail="Request body too large.")
 
         if request.method in {"POST", "PUT", "PATCH"}:
@@ -209,9 +212,10 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
 
 
 # The web app (built frontend) only loads its own files; API responses load nothing at all.
+# Its one outside connection is the Forge local helper on the user's own computer (port 47823).
 SPA_CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "font-src 'self' data:; connect-src 'self' http://127.0.0.1:47823; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 )
 API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
@@ -331,6 +335,7 @@ app.include_router(oauth_router)
 app.include_router(example_router)
 app.include_router(mock_router)
 app.include_router(mock_public_router)
+app.include_router(relay_router)
 app.include_router(collection_router)
 app.include_router(request_router)
 app.include_router(history_router)

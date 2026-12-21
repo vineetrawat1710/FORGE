@@ -40,6 +40,7 @@ from app.utils.auth_fields import auth_values
 from app.utils.cookie_jar import jar_from_rows, names_for, new_jar, rows_from_jar
 from app.models.request import AuthorizationType, BodyType, Request, RequestExecutionHistory, RequestHeader, RequestQueryParameter, RequestAuthorization
 from app.core.net import BlockedTargetError, SafeTransport, is_blocked_ip
+from app.services.local_relay import RelayContext, chain, looks_local_name
 from app.services.mock_service import answer_locally, is_local_mock_url
 from app.scripting.sandbox import ScriptResult, has_script, run_script_async
 from app.models.user import User
@@ -139,7 +140,8 @@ def _attach_run_details(exc: BaseException | None, console_logs: list[ConsoleLog
 
 
 class ExecutionService:
-    def __init__(self, db: Session, client: httpx.AsyncClient | None = None):
+    def __init__(self, db: Session, client: httpx.AsyncClient | None = None, relay: "RelayContext | None" = None):
+        self._relay = relay  # set when the user's local helper sends local-address hops
         self.db = db
         self.repository = RequestRepository(db)
         self.environment_service = EnvironmentService(db)
@@ -346,6 +348,8 @@ class ExecutionService:
             raise InvalidRequestURLError("Invalid URL.")
         if is_local_mock_url(raw_url):
             return raw_url  # one of our mock servers: answered inside Forge, never over the network
+        if self._relay is not None and looks_local_name(parsed.hostname):
+            return raw_url  # localhost & co: the user's local helper sends it, from their own machine
         try:
             infos = socket.getaddrinfo(parsed.hostname, parsed.port)
         except socket.gaierror as exc:
@@ -356,6 +360,8 @@ class ExecutionService:
             flags = {"is_loopback": ip.is_loopback, "is_private": ip.is_private, "is_link_local": ip.is_link_local}
             logger.info(f"validate_url: checking ip={ip} flags={flags} allow_localhost_targets={settings.allow_localhost_targets_enabled()}")
             if is_blocked_ip(ip):
+                if self._relay is not None:
+                    continue  # private address: the local helper sends it, never this server
                 # Allow localhost/loopback/private targets only when explicitly enabled
                 if not settings.allow_localhost_targets_enabled():
                     logger.info(f"validate_url: rejecting ip={ip} for url={raw_url}")
@@ -518,7 +524,7 @@ class ExecutionService:
             follow_redirects=True,
             max_redirects=settings.max_redirects,
             # every hop (redirects included) is re-checked and pinned to the checked IP
-            transport=SafeTransport(verify=verify, allow_private=settings.allow_localhost_targets_enabled(), local=answer_locally),
+            transport=SafeTransport(verify=verify, allow_private=settings.allow_localhost_targets_enabled(), local=chain(answer_locally, self._relay)),
             trust_env=False,  # never route user requests through the server's own proxy settings
         )
 
@@ -757,6 +763,8 @@ class ExecutionService:
             )
             status_code = response.status_code
             reason_phrase = response.reason_phrase
+            if self._relay is not None and self._relay.used:
+                console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="INFO", message="Sent from your computer through the Forge local helper"))
             response_headers = dict(response.headers)
             content_type = response.headers.get("content-type")
             cookies = {}

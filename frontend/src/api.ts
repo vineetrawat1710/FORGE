@@ -1,4 +1,5 @@
 import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail } from './types/api'
+import { helperSend, type RelayJob } from './localHelper'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
 export type ApiEnvelope<T> = { success?: boolean; data?: T; message?: string; request_id?: string }
@@ -132,6 +133,46 @@ export async function runCollection(
     if (done) break
   }
 }
+/** Send through the Forge local helper: the server streams `relay` jobs for hops to localhost or the local
+ * network, the helper sends them from this computer, and the answers go back to the same run. */
+export async function executeWithHelper(draft: unknown, retried = false): Promise<ExecutionResult> {
+  const headers = new Headers({ 'Content-Type': 'application/json' })
+  const access = localStorage.getItem('api_studio_access_token')
+  if (access) headers.set('Authorization', `Bearer ${access}`)
+  const response = await fetch(`${API_BASE}/api/v1/requests/execute/stream`, { method: 'POST', headers, body: JSON.stringify(draft) })
+  if (!response.ok) {
+    if (response.status === 401 && !retried && await refreshAccessToken()) return executeWithHelper(draft, true)
+    throw new Error(errorMessage(await response.json().catch(() => ({}))))
+  }
+  const reader = response.body!.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ''
+  for (;;) {
+    const { value, done } = await reader.read()
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done })
+    let newline: number
+    while ((newline = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, newline).trim()
+      buffer = buffer.slice(newline + 1)
+      if (!line) continue
+      const event = JSON.parse(line) as ({ type: 'relay' } & RelayJob) | { type: 'result'; data: ExecutionResult } | { type: 'error'; status: number; body: ApiErrorPayload & { error?: { details?: unknown } } }
+      if (event.type === 'relay') {
+        const answer = await helperSend(event)
+        await request(`/api/v1/relay/${encodeURIComponent(event.id)}`, { method: 'POST', body: JSON.stringify(answer), timeoutMs: 60000 })
+      } else if (event.type === 'result') {
+        return event.data
+      } else if (event.type === 'error') {
+        const error = new Error(errorMessage(event.body)) as Error & { details?: unknown; status?: number }
+        error.details = event.body.error?.details
+        error.status = event.status
+        throw error
+      }
+    }
+    if (done) break
+  }
+  throw new Error('The send ended without a result.')
+}
+
 export const api = {
   auth: { register: (value: unknown) => request('/api/v1/auth/register', { method: 'POST', ...body(value) }), login: (value: unknown) => request<Token>('/api/v1/auth/login', { method: 'POST', ...body(value) }), refresh: (value: unknown) => request<Token>('/api/v1/auth/refresh', { method: 'POST', ...body(value) }), me: () => request<{ id: string; email: string; username: string; created_at?: string }>('/api/v1/auth/me'),
     updateMe: (value: { username: string }) => request<{ id: string; email: string; username: string }>('/api/v1/auth/me', { method: 'PATCH', ...body(value) }),

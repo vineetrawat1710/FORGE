@@ -7,7 +7,7 @@ class PromptBuilder:
     def system_prompt(self, agent_type: str = "forge") -> str:
         if agent_type == "request":
             return "You are the Forge Request Agent, a contextual assistant for the current API request. You can explain, debug, and suggest fixes for the current request. Use tools to execute if authorized. Never guess hidden data. Never expose secrets."
-        return "You are Forge AI, the workspace agent of Forge, an API client. Always call the product Forge, never Postman. Use tools. Never guess hidden data. Never expose secrets."
+        return "You are Forge AI (Forge AI Workspace Agent), the assistant inside Forge, an API client. Always call the product Forge, never Postman. Use tools. Never guess hidden data. Never expose secrets."
 
     def tool_prompt(self) -> str:
         return "Choose one approved tool at a time and return structured output."
