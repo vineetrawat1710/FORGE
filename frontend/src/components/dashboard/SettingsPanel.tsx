@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { GitHubIcon, GoogleIcon } from '../BrandIcons'
 import { Download, Keyboard, LogOut, Database, SlidersHorizontal, Send, User, Plug } from 'lucide-react'
 import { HelperSteps, useHelperState } from './HelperSetup'
 import { openCookies } from './CookiesModal'
@@ -49,7 +50,8 @@ export function SettingsPanel({ collections, onRefresh, onLogout, onAccountDelet
   const [section, setSection] = useState<Section>((SECTIONS.some(x => x.key === initialSection) ? initialSection : 'general') as Section)
   useEffect(() => { if (SECTIONS.some(x => x.key === initialSection)) setSection(initialSection as Section) }, [initialSection])
   const [prefs, setPrefs] = usePrefs()
-  const [me, setMe] = useState<{ email: string; username: string; created_at?: string } | null>(null)
+  const [me, setMe] = useState<{ email: string; username: string; created_at?: string; has_password?: boolean; linked_providers?: string[] } | null>(null)
+  const noPassword = me?.has_password === false  // signed up with GitHub / Google
   const [username, setUsername] = useState('')
   const [pw, setPw] = useState({ current: '', next: '', again: '' })
   const [deletePw, setDeletePw] = useState('')
@@ -118,6 +120,7 @@ export function SettingsPanel({ collections, onRefresh, onLogout, onAccountDelet
         {section === 'account' && <>
           <h2>Account</h2>
           <Row title="Email" hint={me?.created_at ? `Member since ${new Date(me.created_at).toLocaleDateString()}` : undefined}><span className="settings-value">{me?.email || '…'}</span></Row>
+          {!!me?.linked_providers?.length && <Row title="Signs in with" hint="Use these buttons on the login page."><span className="settings-value settings-providers">{me.linked_providers.map(p => <span key={p}>{p === 'google' ? <GoogleIcon size={15} /> : <GitHubIcon size={15} />}{p === 'google' ? 'Google' : 'GitHub'}</span>)}</span></Row>}
           <form className="settings-block" onSubmit={event => { event.preventDefault(); run('username', async () => { const user = await api.auth.updateMe({ username }); setMe(m => m && { ...m, username: user.username }); return 'Username updated.' }) }}>
             <Row title="Username" hint="3–20 letters, numbers or underscores.">
               <input className="settings-input" value={username} onChange={event => setUsername(event.target.value)} maxLength={20} aria-label="Username" />
@@ -128,16 +131,17 @@ export function SettingsPanel({ collections, onRefresh, onLogout, onAccountDelet
 
           <form className="settings-block" onSubmit={event => {
             event.preventDefault()
-            run('password', async () => { await api.auth.changePassword({ current_password: pw.current, new_password: pw.next }); setPw({ current: '', next: '', again: '' }); return 'Password changed.' })
+            run('password', async () => { await api.auth.changePassword({ current_password: pw.current, new_password: pw.next }); setPw({ current: '', next: '', again: '' }); if (noPassword) { setMe(m => m && { ...m, has_password: true }); return 'Password set. You can now also log in with your email.' } return 'Password changed.' })
           }}>
-            <h3>Change password</h3>
+            <h3>{noPassword ? 'Set a password' : 'Change password'}</h3>
+            {noPassword && <p>Optional. Lets you log in with your email as well as {me?.linked_providers?.map(p => p === 'google' ? 'Google' : 'GitHub').join(' or ')}.</p>}
             <div className="settings-fields">
-              <label>Current password<input className="settings-input" type="password" autoComplete="current-password" value={pw.current} onChange={event => setPw({ ...pw, current: event.target.value })} /></label>
+              {!noPassword && <label>Current password<input className="settings-input" type="password" autoComplete="current-password" value={pw.current} onChange={event => setPw({ ...pw, current: event.target.value })} /></label>}
               <label>New password<input className="settings-input" type="password" autoComplete="new-password" value={pw.next} onChange={event => setPw({ ...pw, next: event.target.value })} /></label>
               <label>Repeat new password<input className="settings-input" type="password" autoComplete="new-password" value={pw.again} onChange={event => setPw({ ...pw, again: event.target.value })} /></label>
             </div>
             {pwProblem && <p className="settings-notice error">{pwProblem}</p>}
-            <button className="outline-button" disabled={!pw.current || !pw.next || pw.next !== pw.again || !!pwProblem || busy === 'password'}>Change password</button>
+            <button className="outline-button" disabled={(!noPassword && !pw.current) || !pw.next || pw.next !== pw.again || !!pwProblem || busy === 'password'}>{noPassword ? 'Set password' : 'Change password'}</button>
             {note('password')}
           </form>
 
@@ -154,7 +158,9 @@ export function SettingsPanel({ collections, onRefresh, onLogout, onAccountDelet
             <h3>Delete account</h3>
             <p>Deletes your account and everything in it. Export collections you want to keep first.</p>
             <div className="settings-inline">
-              <input className="settings-input" type="password" placeholder="Your password" autoComplete="current-password" value={deletePw} onChange={event => setDeletePw(event.target.value)} aria-label="Password to confirm deletion" />
+              {noPassword
+                ? <input className="settings-input" type="email" placeholder="Type your email to confirm" autoComplete="off" value={deletePw} onChange={event => setDeletePw(event.target.value)} aria-label="Your email, to confirm deletion" />
+                : <input className="settings-input" type="password" placeholder="Your password" autoComplete="current-password" value={deletePw} onChange={event => setDeletePw(event.target.value)} aria-label="Password to confirm deletion" />}
               <button className="danger-button" disabled={!deletePw || busy === 'delete'}>Delete account</button>
             </div>
             {note('delete')}

@@ -123,6 +123,9 @@ class UserService:
 
     def change_password(self, user_id: UUID, payload: PasswordChange) -> None:
         user = self._load(user_id)
+        if not user.has_password:  # signed up with GitHub / Google: setting a first password
+            self.repository.update(user.id, {"password_hash": hash_password(payload.new_password)})
+            return
         self._check_password(user, payload.current_password)
         if verify_password(payload.new_password, user.password_hash):
             raise AuthenticationError("The new password must be different from the current one.")
@@ -135,8 +138,14 @@ class UserService:
         from app.models.environment import Environment
         from app.models.request import Request, RequestExecutionHistory
 
+        from app.models.user_identity import UserIdentity
+
         user = self._load(user_id)
-        self._check_password(user, payload.password)
+        if user.has_password:
+            self._check_password(user, payload.password)
+        elif payload.password.strip().lower() != user.email.lower():  # no password: typing the email confirms
+            raise InvalidCredentialsError("Type your email address to confirm.")
+        self.db.query(UserIdentity).filter(UserIdentity.user_id == user.id).delete(synchronize_session=False)
         self.db.query(RequestExecutionHistory).filter(RequestExecutionHistory.user_id == user.id).delete(synchronize_session=False)
         for request in self.db.query(Request).filter(Request.user_id == user.id).all():
             self.db.delete(request)  # ORM cascade removes headers, params and auth

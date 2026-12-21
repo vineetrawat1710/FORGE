@@ -16,7 +16,14 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
+    if password_hash.startswith("!"):  # no password (GitHub / Google account): nothing can match
+        pwd_context.verify(password, _NO_MATCH)  # same time as a real check
+        return False
     return pwd_context.verify(password, password_hash)
+
+
+NO_PASSWORD_PREFIX = "!"
+_NO_MATCH = pwd_context.hash("no-password-set-for-this-account")
 
 
 def create_access_token(subject: str) -> str:

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import { ArrowRight, Check, Eye, EyeOff, Loader2, X } from 'lucide-react'
 import { api } from './api'
+import { GitHubIcon, GoogleIcon } from './components/BrandIcons'
 
 type Mode = 'login' | 'signup'
-type Props = { mode: Mode; onBack: () => void; onSwitch: (mode: Mode) => void; onSuccess?: () => void }
+type Props = { mode: Mode; onBack: () => void; onSwitch: (mode: Mode) => void; onSuccess?: () => void; initialError?: string }
 
 const RULES = [
   { label: 'At least 8 characters', test: (v: string) => v.length >= 8 },
@@ -33,20 +34,45 @@ function AuthVideo({ mode }: { mode: Mode }) {
   </figure>
 }
 
-export function ConnectedAuth({ mode, onBack, onSwitch, onSuccess }: Props) {
+const SOCIAL: Record<string, { label: string; Icon: typeof GoogleIcon }> = { google: { label: 'Google', Icon: GoogleIcon }, github: { label: 'GitHub', Icon: GitHubIcon } }
+
+/** "Continue with Google / GitHub": a plain link to the server, which sends you to the provider and back. */
+function SocialButtons() {
+  const [providers, setProviders] = useState<string[]>([])
+  const [going, setGoing] = useState('')
+  useEffect(() => { api.auth.providers().then(r => setProviders(r.providers)).catch(() => setProviders([])) }, [])
+  // coming back with the browser's Back button: the page is restored from cache with the spinner still on
+  useEffect(() => { const reset = () => setGoing(''); window.addEventListener('pageshow', reset); return () => window.removeEventListener('pageshow', reset) }, [])
+  if (!providers.length) return null
+  return <>
+    <div className="social-buttons">
+      {providers.filter(p => SOCIAL[p]).map(p => {
+        const { label, Icon } = SOCIAL[p]
+        return <a key={p} className="social-button" href={`/api/v1/auth/oauth/${p}/start`} aria-disabled={!!going} onClick={event => { if (going) event.preventDefault(); else setGoing(p) }}>
+          {going === p ? <Loader2 size={17} className="spin" /> : <Icon />}<span>Continue with {label}</span>
+        </a>
+      })}
+    </div>
+    <div className="auth-divider"><span>or</span></div>
+  </>
+}
+
+export function ConnectedAuth({ mode, onBack, onSwitch, onSuccess, initialError = '' }: Props) {
   const signup = mode === 'signup'
   const [values, setValues] = useState({ email: '', username: '', password: '' })
   const [touched, setTouched] = useState({ email: false, username: false })
   const [agreed, setAgreed] = useState(false)
   const [loading, setLoading] = useState<'' | 'login' | 'signup'>('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initialError)
   const [showPassword, setShowPassword] = useState(false)
   const [capsLock, setCapsLock] = useState(false)
   const firstField = useRef<HTMLInputElement>(null)
 
   // A fresh form whenever you switch between Log in and Sign up (no errors carried over).
+  const firstMode = useRef(true)
   useEffect(() => {
-    setError(''); setTouched({ email: false, username: false }); setShowPassword(false); setCapsLock(false)
+    if (firstMode.current) { firstMode.current = false } else setError('')  // a sign-in error stays until you switch
+    setTouched({ email: false, username: false }); setShowPassword(false); setCapsLock(false)
     setValues(v => ({ ...v, password: '' }))
     firstField.current?.focus()
   }, [mode])
@@ -106,6 +132,7 @@ export function ConnectedAuth({ mode, onBack, onSwitch, onSuccess }: Props) {
           <h2>{signup ? 'Create your account' : 'Log in to Forge'}</h2>
           <p>{signup ? 'Free during early access.' : 'Welcome back.'}</p>
         </div>
+        <SocialButtons />
         <form onSubmit={submit} noValidate>
           <label>Email
             <input ref={firstField} name="email" type="email" autoComplete={signup ? 'email' : 'username'} inputMode="email" placeholder="you@example.com"

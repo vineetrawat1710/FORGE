@@ -4,6 +4,7 @@ from app.models.collection import Collection, CollectionTag
 from app.models.request import Request, RequestHeader, RequestQueryParameter, RequestAuthorization, RequestExecutionHistory, RequestExample
 from app.models.ai import AIConversation, AIMessage
 from app.models.mock import MockServer
+from app.models.user_identity import UserIdentity
 
 __all__ = [
     "User",
@@ -19,4 +20,5 @@ __all__ = [
     "AIConversation",
     "AIMessage",
     "MockServer",
+    "UserIdentity",
 ]

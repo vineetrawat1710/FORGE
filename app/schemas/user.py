@@ -108,6 +108,8 @@ class UserResponse(BaseModel):
     is_active: bool = Field(..., description="Whether the user account is active.")
     created_at: datetime = Field(..., description="Account creation timestamp.")
     updated_at: datetime = Field(..., description="Last update timestamp.")
+    has_password: bool = Field(default=True, description="False for accounts made with GitHub / Google that have no password yet.")
+    linked_providers: list[str] = Field(default_factory=list, description="GitHub / Google accounts that log in to this user.")
 
 
 class Token(BaseModel):
@@ -150,7 +152,7 @@ class UserUpdate(BaseModel):
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    current_password: str = Field(..., min_length=1, max_length=256)
+    current_password: str = Field(default="", max_length=256)  # empty when the account has no password yet
     new_password: str = Field(..., min_length=8, max_length=256)
 
     @field_validator("new_password")

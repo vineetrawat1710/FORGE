@@ -31,8 +31,20 @@ class User(Base):
         onupdate=lambda: datetime.now(timezone.utc),
         nullable=False,
     )
+    identities: Mapped[list["UserIdentity"]] = relationship("UserIdentity", cascade="all, delete-orphan", lazy="selectin")
+
+    @property
+    def has_password(self) -> bool:
+        """Accounts made with "Continue with GitHub / Google" have none until the user sets one."""
+        return not self.password_hash.startswith("!")
+
+    @property
+    def linked_providers(self) -> list[str]:
+        return sorted({identity.provider for identity in self.identities})
+
     ai_conversations: Mapped[list["AIConversation"]] = relationship(
         "AIConversation", back_populates="user", cascade="all, delete-orphan"
     )
 
 from app.models.ai import AIConversation
+from app.models.user_identity import UserIdentity  # noqa: E402

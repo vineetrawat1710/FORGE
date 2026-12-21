@@ -83,8 +83,14 @@ function LegacyAuth({ mode, onBack, onSwitch, onSuccess }: { mode: 'login' | 'si
 
 type Page = 'site' | 'develop' | 'login' | 'signup'
 
-function App() {
-  const [page, setPage] = useState<Page>('site')
+// Back from "Continue with Google / GitHub": the server put a one-time ticket (or the reason it failed) in the fragment
+const returned = new URLSearchParams(window.location.hash.replace(/^#/, ''))
+const loginTicket = returned.get('login_ticket')
+const loginError = returned.get('login_error') || ''
+if (loginTicket || loginError) history.replaceState(null, '', window.location.pathname)
+
+function App({ error = '' }: { error?: string }) {
+  const [page, setPage] = useState<Page>(error ? 'login' : 'site')
   const [route, setRoute] = useState<Route>(currentRoute())
   useEffect(() => {
     const sync = () => { setRoute(currentRoute()); setPage(p => (p === 'develop' ? p : 'site')) }
@@ -95,7 +101,7 @@ function App() {
   const login = () => setPage('login')
   const signup = () => setPage('signup')
   const home = () => { if (location.pathname !== '/') history.pushState(null, '', '/'); setRoute('/'); setPage('site') }
-  if (page === 'login' || page === 'signup') return <Auth mode={page} onBack={() => setPage('site')} onSwitch={setPage} />
+  if (page === 'login' || page === 'signup') return <Auth mode={page} onBack={() => setPage('site')} onSwitch={setPage} initialError={error} />
   if (page === 'site') {
     if (route === '/features') return <FeaturesPage onLogin={login} onSignup={signup} />
     if (route === '/ai') return <AIPage onLogin={login} onSignup={signup} />
@@ -106,4 +112,9 @@ function App() {
   return <><div className="develop-bar"><button className="brand" onClick={home}><span className="brand-mark">F</span><span>Forge</span><span className="brand-ai">AI</span></button><span className="develop-label">Develop</span><button className="quiet-button" onClick={home}>← Back to overview</button></div><Workspace /></>
 }
 if (window.location.pathname === CALLBACK_PATH) runCallbackPage(document.getElementById('root')!)  // OAuth sign-in popup: no app
-else createRoot(document.getElementById('root')!).render(<App />)
+else if (loginTicket) {
+  api.auth.exchange(loginTicket)
+    .then(tokens => { localStorage.setItem('api_studio_access_token', tokens.access_token); localStorage.setItem('api_studio_refresh_token', tokens.refresh_token) })
+    .then(() => createRoot(document.getElementById('root')!).render(<App />))  // signed in: the landing page opens the workspace
+    .catch(err => createRoot(document.getElementById('root')!).render(<App error={err instanceof Error ? err.message : 'Sign-in failed. Try again.'} />))
+} else createRoot(document.getElementById('root')!).render(<App error={loginError} />)

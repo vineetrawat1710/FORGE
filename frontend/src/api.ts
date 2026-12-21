@@ -174,7 +174,9 @@ export async function executeWithHelper(draft: unknown, retried = false): Promis
 }
 
 export const api = {
-  auth: { register: (value: unknown) => request('/api/v1/auth/register', { method: 'POST', ...body(value) }), login: (value: unknown) => request<Token>('/api/v1/auth/login', { method: 'POST', ...body(value) }), refresh: (value: unknown) => request<Token>('/api/v1/auth/refresh', { method: 'POST', ...body(value) }), me: () => request<{ id: string; email: string; username: string; created_at?: string }>('/api/v1/auth/me'),
+  auth: { register: (value: unknown) => request('/api/v1/auth/register', { method: 'POST', ...body(value) }), login: (value: unknown) => request<Token>('/api/v1/auth/login', { method: 'POST', ...body(value) }), refresh: (value: unknown) => request<Token>('/api/v1/auth/refresh', { method: 'POST', ...body(value) }), me: () => request<{ id: string; email: string; username: string; created_at?: string; has_password?: boolean; linked_providers?: string[] }>('/api/v1/auth/me'),
+    providers: () => request<{ providers: string[] }>('/api/v1/auth/oauth/providers'),
+    exchange: (ticket: string) => request<Token>('/api/v1/auth/oauth/exchange', { method: 'POST', ...body({ ticket }) }),
     updateMe: (value: { username: string }) => request<{ id: string; email: string; username: string }>('/api/v1/auth/me', { method: 'PATCH', ...body(value) }),
     changePassword: (value: { current_password: string; new_password: string }) => request('/api/v1/auth/change-password', { method: 'POST', ...body(value) }),
     deleteAccount: (value: { password: string }) => request('/api/v1/auth/delete-account', { method: 'POST', ...body(value) }) },
