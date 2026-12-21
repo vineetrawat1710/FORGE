@@ -76,6 +76,7 @@ export type ExecutionResult = {
   console_logs?: ConsoleLog[]
   test_results?: TestResult[]
   script_error?: string | null
+  refreshed_auth?: { scope: 'request' | 'collection'; token: string; options: Record<string, string> } | null  // OAuth token renewed before this send
   helper_needed?: boolean  // the target is on the user's computer and the local helper is not running
   helper_url?: string
 }

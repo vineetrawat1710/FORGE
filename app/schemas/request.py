@@ -347,6 +347,7 @@ class ExecutionResponse(BaseModel):
     console_logs: list[ConsoleLog] = Field(default_factory=list)
     test_results: list[TestResult] = Field(default_factory=list)
     script_error: str | None = None
+    refreshed_auth: dict | None = None  # OAuth 2.0 token renewed before this send: {scope, token, options}
 
 
 class ExecutionHistoryResponse(BaseModel):

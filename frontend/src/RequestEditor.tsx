@@ -1,4 +1,5 @@
 import { api } from './api'
+import { signIn, refreshToken, callbackUrl, type TokenResult } from './oauthSignIn'
 import type { CollectionSummary } from './types/api'
 import { getPrefs } from './prefs'
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react'
@@ -179,39 +180,92 @@ function AwsEditor({ value, onChange }: { value: RequestAuthorization; onChange:
   </>
 }
 
+const OAUTH_PRESETS: Record<string, { label: string; auth_url: string; token_url: string; scope: string; help: string }> = {
+  github: { label: 'GitHub', auth_url: 'https://github.com/login/oauth/authorize', token_url: 'https://github.com/login/oauth/access_token', scope: 'read:user user:email', help: 'GitHub → Settings → Developer settings → OAuth Apps' },
+  google: { label: 'Google', auth_url: 'https://accounts.google.com/o/oauth2/v2/auth?access_type=offline&prompt=consent', token_url: 'https://oauth2.googleapis.com/token', scope: 'openid email profile', help: 'Google Cloud console → APIs & Services → Credentials → OAuth client (Web application)' },
+  microsoft: { label: 'Microsoft', auth_url: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token_url: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', scope: 'openid profile email offline_access User.Read', help: 'Microsoft Entra admin center → App registrations → Authentication (Web)' },
+}
+
 function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthorization; onChange: (value: RequestAuthorization) => void; collectionId: string | null }) {
   const options = value.options || {}
-  const setOpt = (patch: Record<string, string>) => onChange({ ...value, options: { ...options, ...patch } })
-  const grant = options.grant_type || 'client_credentials'
-  const [busy, setBusy] = useState(false)
+  const setOpt = (patch: Record<string, string>) => onChange({ ...value, options: { grant_type: grant, ...options, ...patch } })
+  // a new setup starts with sign-in; one that already has a token URL keeps the grant it was made with
+  const grant = options.grant_type || (options.token_url ? 'client_credentials' : 'authorization_code')
+  const signInGrant = grant === 'authorization_code'
+  const usePkce = options.use_pkce !== 'false'
+  const [busy, setBusy] = useState<'' | 'token' | 'signin' | 'refresh'>('')
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null)
-  const f = (name: string, label: string, extra: { placeholder?: string; secret?: boolean; hint?: string } = {}) => <OptionField value={value} onChange={next => { setMessage(null); onChange(next) }} name={name} label={label} {...extra} />
+  const [copied, setCopied] = useState(false)
+  const cancelRef = useRef<AbortController | null>(null)
+  // the first edit writes down the grant on screen, so typing a token URL cannot flip a new setup to another grant
+  const f = (name: string, label: string, extra: { placeholder?: string; secret?: boolean; hint?: string } = {}) => <OptionField value={value} onChange={next => { setMessage(null); onChange({ ...next, options: { grant_type: grant, ...next.options } }) }} name={name} label={label} {...extra} />
   const expiresAt = Number(options.expires_at || 0)
   const expired = expiresAt > 0 && expiresAt * 1000 < Date.now()
+  const clientAuth = (options.client_auth as 'header' | 'body') || (signInGrant ? 'body' : 'header')
+  const validFor = (seconds: number | null) => seconds ? `, valid for ${seconds >= 3600 ? `${Math.round(seconds / 360) / 10} h` : `${Math.round(seconds / 60)} min`}` : ''
+
+  const store = (res: TokenResult, extra: Record<string, string> = {}) => {
+    const next: Record<string, string> = { ...options, ...extra }
+    if (res.expires_at) next.expires_at = String(res.expires_at); else delete next.expires_at
+    if (res.refresh_token) next.refresh_token = res.refresh_token
+    onChange({ ...value, token: res.access_token, options: next })
+  }
 
   const getToken = async () => {
     if (!options.token_url?.trim()) { setMessage({ kind: 'error', text: 'Enter the token URL first.' }); return }
-    setBusy(true); setMessage(null)
+    setBusy('token'); setMessage(null)
     try {
       const res = await api.oauth2.token({
         grant_type: grant as 'client_credentials' | 'password', token_url: options.token_url, client_id: options.client_id || '', client_secret: options.client_secret || '',
-        scope: options.scope || '', username: options.username || '', password: options.password || '', client_auth: (options.client_auth as 'header' | 'body') || 'header', collection_id: collectionId,
+        scope: options.scope || '', username: options.username || '', password: options.password || '', client_auth: clientAuth, collection_id: collectionId,
       })
-      const next = { ...options }
-      if (res.expires_at) next.expires_at = String(res.expires_at); else delete next.expires_at
-      onChange({ ...value, token: res.access_token, options: next })
-      setMessage({ kind: 'ok', text: `Got a new ${res.token_type || 'access'} token${res.expires_in ? `, valid for ${res.expires_in >= 3600 ? `${Math.round(res.expires_in / 360) / 10} h` : `${Math.round(res.expires_in / 60)} min`}` : ''}. Save the request to keep it.` })
+      store(res)
+      setMessage({ kind: 'ok', text: `Got a new ${res.token_type || 'access'} token${validFor(res.expires_in)}. Save to keep it.` })
     } catch (e) {
       setMessage({ kind: 'error', text: e instanceof Error ? e.message : 'Could not get a token.' })
-    } finally {
-      setBusy(false)
-    }
+    } finally { setBusy('') }
   }
+
+  const startSignIn = async () => {
+    const missing = [!options.auth_url?.trim() && 'authorization URL', !options.token_url?.trim() && 'token URL', !options.client_id?.trim() && 'client ID'].filter(Boolean)
+    if (missing.length) { setMessage({ kind: 'error', text: `Enter the ${missing.join(', ')} first.` }); return }
+    const controller = new AbortController()
+    cancelRef.current = controller
+    setBusy('signin'); setMessage(null)
+    try {
+      const res = await signIn({ auth_url: options.auth_url, token_url: options.token_url, client_id: options.client_id, client_secret: options.client_secret || '',
+        scope: options.scope || '', audience: options.audience || '', client_auth: clientAuth, use_pkce: usePkce, collection_id: collectionId }, controller.signal)
+      store(res, { grant_type: 'authorization_code' })
+      setMessage({ kind: 'ok', text: `Signed in${validFor(res.expires_in)}.${res.refresh_token ? ' Forge renews it by itself when it expires.' : ''} Save to keep it.` })
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof Error ? e.message : 'Sign-in failed.' })
+    } finally { setBusy(''); cancelRef.current = null }
+  }
+
+  const refresh = async () => {
+    setBusy('refresh'); setMessage(null)
+    try {
+      const res = await refreshToken({ token_url: options.token_url, client_id: options.client_id || '', client_secret: options.client_secret || '', client_auth: clientAuth,
+        refresh_token: options.refresh_token, collection_id: collectionId })
+      store(res)
+      setMessage({ kind: 'ok', text: `Token renewed${validFor(res.expires_in)}. Save to keep it.` })
+    } catch (e) {
+      setMessage({ kind: 'error', text: e instanceof Error ? e.message : 'Could not renew the token.' })
+    } finally { setBusy('') }
+  }
+
+  const preset = (key: string) => {
+    const p = OAUTH_PRESETS[key]
+    setMessage(null)
+    if (!p) { setOpt({ provider: 'custom' }); return }
+    setOpt({ provider: key, auth_url: p.auth_url, token_url: p.token_url, scope: p.scope, client_auth: 'body' })
+  }
+  const provider = options.provider || ''
 
   return <>
     <div className="editor-field-grid">
-      <label className="editor-field oauth-token-field">Access token<input type="text" value={value.token || ''} onChange={event => { setMessage(null); onChange({ ...value, token: event.target.value, options: (({ expires_at: _drop, ...rest }) => rest)(options) }) }} placeholder="Paste a token or get a new one below" spellCheck={false} autoComplete="off" />
-        {expiresAt > 0 && <small className={expired ? 'auth-expired' : ''}>{expired ? 'Expired ' : 'Expires '}{new Date(expiresAt * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</small>}
+      <label className="editor-field oauth-token-field">Access token<input type="text" value={value.token || ''} onChange={event => { setMessage(null); onChange({ ...value, token: event.target.value, options: (({ expires_at: _drop, ...rest }) => rest)(options) }) }} placeholder={signInGrant ? 'Sign in below, or paste a token' : 'Paste a token or get a new one below'} spellCheck={false} autoComplete="off" />
+        {expiresAt > 0 && <small className={expired ? 'auth-expired' : ''}>{expired ? 'Expired ' : 'Expires '}{new Date(expiresAt * 1000).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}{options.refresh_token ? (expired ? ' · renewed on the next send' : ' · renews by itself') : ''}</small>}
       </label>
       <label className="editor-field">Add token to<select value={options.add_to || 'header'} onChange={event => setOpt({ add_to: event.target.value })}><option value="header">Authorization header</option><option value="query">Query params (access_token)</option></select></label>
       {(options.add_to || 'header') === 'header' && <label className="editor-field">Header prefix<input value={options.header_prefix ?? 'Bearer'} onChange={event => setOpt({ header_prefix: event.target.value })} spellCheck={false} /></label>}
@@ -219,20 +273,46 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
     <fieldset className="oauth-get-token">
       <legend>Get new access token</legend>
       <div className="editor-field-grid">
-        <label className="editor-field">Grant type<select value={grant} onChange={event => setOpt({ grant_type: event.target.value })}><option value="client_credentials">Client credentials</option><option value="password">Password credentials</option></select></label>
+        <label className="editor-field">Grant type<select value={grant} onChange={event => { setMessage(null); setOpt({ grant_type: event.target.value }) }}>
+          <option value="authorization_code">Authorization code (sign in)</option>
+          <option value="client_credentials">Client credentials</option>
+          <option value="password">Password credentials</option>
+        </select></label>
+        {signInGrant && <label className="editor-field">Provider<select value={provider} onChange={event => preset(event.target.value)}>
+          <option value="" disabled>Choose to fill in the URLs</option>
+          {Object.entries(OAUTH_PRESETS).map(([key, p]) => <option key={key} value={key}>{p.label}</option>)}
+          <option value="custom">Other (fill in yourself)</option>
+        </select>{OAUTH_PRESETS[provider] && <small>Create the app in {OAUTH_PRESETS[provider].help}.</small>}</label>}
+        {signInGrant && f('auth_url', 'Authorization URL', { placeholder: 'https://auth.example.com/authorize' })}
         {f('token_url', 'Token URL', { placeholder: 'https://auth.example.com/oauth/token' })}
         {f('client_id', 'Client ID')}
-        {f('client_secret', 'Client secret', { secret: true, placeholder: '{{CLIENT_SECRET}}' })}
-        {f('scope', 'Scope', { placeholder: 'read write' })}
+        {f('client_secret', signInGrant ? 'Client secret (optional with PKCE)' : 'Client secret', { secret: true, placeholder: '{{CLIENT_SECRET}}' })}
+        {f('scope', 'Scope', { placeholder: signInGrant ? 'openid email' : 'read write' })}
         {grant === 'password' && f('username', 'Username')}
         {grant === 'password' && f('password', 'Password', { secret: true })}
-        <label className="editor-field">Client authentication<select value={options.client_auth || 'header'} onChange={event => setOpt({ client_auth: event.target.value })}><option value="header">Basic auth header</option><option value="body">In the request body</option></select></label>
+        <label className="editor-field">Client authentication<select value={clientAuth} onChange={event => setOpt({ client_auth: event.target.value })}><option value="body">In the request body</option><option value="header">Basic auth header</option></select></label>
       </div>
+      {signInGrant && <>
+        <div className="oauth-callback">
+          <span>Callback URL</span>
+          <code>{callbackUrl()}</code>
+          <button type="button" className="outline-button" onClick={() => { void navigator.clipboard.writeText(callbackUrl()); setCopied(true); window.setTimeout(() => setCopied(false), 1500) }}>{copied ? 'Copied' : 'Copy'}</button>
+          <small>Add it to your OAuth app's allowed callback (redirect) URLs, once.</small>
+        </div>
+        <label className="oauth-pkce"><input type="checkbox" checked={usePkce} onChange={event => setOpt({ use_pkce: event.target.checked ? 'true' : 'false' })} /> Use PKCE (recommended; turn off only if your provider rejects it)</label>
+      </>}
       <div className="oauth-actions">
-        <button type="button" className="primary-button" disabled={busy} onClick={() => void getToken()}>{busy ? 'Getting token…' : 'Get new access token'}</button>
+        {signInGrant
+          ? busy === 'signin'
+            ? <><button type="button" className="primary-button" disabled>Waiting for sign-in…</button><button type="button" className="quiet-button" onClick={() => cancelRef.current?.abort()}>Cancel</button></>
+            : <button type="button" className="primary-button" disabled={!!busy} onClick={() => void startSignIn()}>{value.token ? 'Sign in again' : 'Sign in & get token'}</button>
+          : <button type="button" className="primary-button" disabled={!!busy} onClick={() => void getToken()}>{busy === 'token' ? 'Getting token…' : 'Get new access token'}</button>}
+        {options.refresh_token && options.token_url && <button type="button" className="outline-button" disabled={!!busy} onClick={() => void refresh()}>{busy === 'refresh' ? 'Renewing…' : 'Refresh token'}</button>}
         {message && <span className={message.kind === 'error' ? 'auth-error' : 'auth-ok'} role={message.kind === 'error' ? 'alert' : 'status'}>{message.text}</span>}
       </div>
-      <p className="auth-hint"><code>{'{{variables}}'}</code> work in every field. The token request is made by the Forge server, like your other requests.</p>
+      <p className="auth-hint">{signInGrant
+        ? <>A window opens the provider's own sign-in page; Forge never sees your password. The code it sends back is swapped for a token by the Forge server, so the client secret stays out of this page.</>
+        : <><code>{'{{variables}}'}</code> work in every field. The token request is made by the Forge server, like your other requests.</>}</p>
     </fieldset>
   </>
 }

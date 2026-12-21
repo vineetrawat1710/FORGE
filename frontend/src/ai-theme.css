@@ -870,3 +870,14 @@
 .workspace-app .helper-blocked{display:grid;gap:4px;justify-self:start;max-width:620px;padding:9px 12px;border:1px solid color-mix(in srgb,#c47b29 45%,var(--border));border-left:3px solid #c47b29;border-radius:7px;font-size:12.5px;line-height:1.5;color:var(--text-muted)}
 .workspace-app .helper-blocked strong{color:var(--text);font-weight:600}
 .workspace-app .helper-blocked b,.workspace-app .helper-need b{color:var(--text);font-weight:600}
+
+/* OAuth 2.0 sign-in */
+.workspace-app .oauth-callback{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px 10px;margin:14px 0 4px;font-size:12.5px;color:var(--text-muted)}
+.workspace-app .oauth-callback>span{color:var(--text);font-weight:600}
+.workspace-app .oauth-callback code{min-width:0;overflow-x:auto;white-space:nowrap;padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--surface-2);color:var(--text);font:11.5px/1.5 ui-monospace,SFMono-Regular,monospace}
+.workspace-app .oauth-callback .outline-button{height:30px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12px;font-weight:600;cursor:pointer}
+.workspace-app .oauth-callback .outline-button:hover{border-color:var(--accent);color:var(--accent)}
+.workspace-app .oauth-callback small{grid-column:2/-1;font-size:12px}
+.workspace-app .oauth-pkce{display:flex;align-items:center;gap:8px;margin:8px 0 2px;font-size:12.5px;color:var(--text-muted);cursor:pointer}
+.workspace-app .oauth-pkce input{accent-color:var(--accent);width:14px;height:14px}
+.workspace-app .oauth-actions .outline-button{height:34px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font-size:12.5px;font-weight:600;cursor:pointer}

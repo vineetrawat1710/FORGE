@@ -188,7 +188,17 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
       }
       const payload = executionPayloadFromDraft(draft, active)
       const result = await helperReady() ? await executeWithHelper(payload) : await api.requests.executeDraft(payload)
-      setTabs(prev => prev.map(t => t.tabId === tabId ? { ...t, sent: result } : t))
+      const renewed = result.refreshed_auth
+      setTabs(prev => prev.map(t => {
+        if (t.tabId !== tabId) return t
+        if (renewed?.scope !== 'request' || t.draft.editor.authorization?.type !== 'oauth2') return { ...t, sent: result }
+        // the server renewed this request's OAuth token and saved it: show it, so an old copy is never saved back
+        // (providers often hand out a new refresh token each time and retire the old one)
+        const wasClean = fingerprint(t.draft) === t.savedFingerprint
+        const nextDraft = { ...t.draft, editor: { ...t.draft.editor, authorization: { ...t.draft.editor.authorization, token: renewed.token, options: renewed.options } } }
+        return { ...t, sent: result, draft: nextDraft, savedFingerprint: wasClean ? fingerprint(nextDraft) : t.savedFingerprint }
+      }))
+      if (renewed?.scope === 'collection') void loadWorkspace()  // the collection's auth now holds the new token
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Request execution failed.'
       if (/not allowed/i.test(message) && !(await helperReady())) {

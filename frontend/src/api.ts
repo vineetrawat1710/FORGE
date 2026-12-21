@@ -194,7 +194,11 @@ export const api = {
     remove: (id: string) => request<null>(`/api/v1/examples/${id}`, { method: 'DELETE' }),
   },
   oauth2: {
-    token: (payload: { grant_type: 'client_credentials' | 'password'; token_url: string; client_id: string; client_secret: string; scope: string; username: string; password: string; client_auth: 'header' | 'body'; collection_id: string | null }) =>
+    authorizeUrl: (payload: { auth_url: string; client_id: string; scope: string; audience: string; redirect_uri: string; state: string; code_challenge: string; collection_id: string | null }) =>
+      request<{ url: string }>('/api/v1/oauth2/authorize-url', { method: 'POST', ...body(payload) }),
+    prepareLocal: (payload: Record<string, unknown>) => request<{ url: string; body: string; headers: Record<string, string> }>('/api/v1/oauth2/token/local', { method: 'POST', ...body(payload) }),
+    readAnswer: (payload: { status: number; body: string }) => request<{ access_token: string; token_type: string | null; expires_in: number | null; expires_at: number | null; refresh_token: string | null; scope: string | null }>('/api/v1/oauth2/token/read', { method: 'POST', ...body(payload) }),
+    token: (payload: { grant_type: 'client_credentials' | 'password' | 'authorization_code' | 'refresh_token'; token_url: string; client_id: string; client_secret: string; scope?: string; username?: string; password?: string; client_auth: 'header' | 'body'; collection_id: string | null; code?: string; code_verifier?: string; redirect_uri?: string; refresh_token?: string }) =>
       request<{ access_token: string; token_type: string | null; expires_in: number | null; expires_at: number | null; refresh_token: string | null; scope: string | null }>('/api/v1/oauth2/token', { method: 'POST', ...body(payload) }),
   },
   cookies: {

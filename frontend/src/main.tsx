@@ -2,6 +2,7 @@ import { useEffect, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bot, ChevronDown, Clock3, Code2, Folder, History, Plus, Send, Settings, Sparkles, X, ArrowRight, Check, Upload, Terminal, ShieldCheck, Menu } from 'lucide-react'
 import DashboardConnected from './DashboardConnected'
+import { CALLBACK_PATH, runCallbackPage } from './oauthSignIn'
 import '../styles.css'
 import './landing.css'
 import './refinements.css'
@@ -104,4 +105,5 @@ function App() {
   }
   return <><div className="develop-bar"><button className="brand" onClick={home}><span className="brand-mark">F</span><span>Forge</span><span className="brand-ai">AI</span></button><span className="develop-label">Develop</span><button className="quiet-button" onClick={home}>← Back to overview</button></div><Workspace /></>
 }
-createRoot(document.getElementById('root')!).render(<App />)
+if (window.location.pathname === CALLBACK_PATH) runCallbackPage(document.getElementById('root')!)  // OAuth sign-in popup: no app
+else createRoot(document.getElementById('root')!).render(<App />)

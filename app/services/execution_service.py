@@ -731,6 +731,8 @@ class ExecutionService:
         execution_status = "success"
         duration_ms = 0.0
         
+        from app.services.oauth_service import refresh_if_expired  # here: oauth_service imports this module
+        refreshed_auth = await refresh_if_expired(self, user, request, collection, console_logs)
         try:
             if pre_result is not None and pre_result.error:
                 raise RequestExecutionError(f"Pre-request script error: {pre_result.error}")
@@ -937,6 +939,7 @@ class ExecutionService:
             console_logs=console_logs,
             test_results=test_results,
             script_error=script_error,
+            refreshed_auth=refreshed_auth,
         )
 
     def execute_sync(self, user: User, request_id: UUID) -> ExecutionResponse:
