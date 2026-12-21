@@ -1,0 +1,27 @@
+# Keeps the free Render server and the free Supabase database awake:
+# Render sleeps after 15 idle minutes, Supabase pauses after a week without queries.
+# /ready runs a tiny database query, so one call does both.
+name: Keep Forge awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # every 10 minutes (GitHub may start it a few minutes late)
+  workflow_dispatch:          # "Run workflow" button for a manual check
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Call /ready (a sleeping server can take up to a minute to wake)
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 https://forge-t5ce.onrender.com/ready || true)
+            echo "attempt $attempt: HTTP $code"
+            [ "$code" = "200" ] && exit 0
+            sleep 15
+          done
+          echo "Forge did not answer 200 after 3 tries"
+          exit 1

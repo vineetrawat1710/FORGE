@@ -591,8 +591,19 @@ def health_check(request: Request) -> dict[str, str]:
 
 
 @app.get("/ready")
-def readiness_check(request: Request) -> dict[str, str]:
-    return build_success_response({"status": "ready"}, request_id=get_request_id(request), message="Ready.", status_code=200)
+def readiness_check(request: Request):
+    """Ready = the database answers. Also what the keep-alive job calls, so the free database never idles into a pause."""
+    from sqlalchemy import text
+    from app.core.database import SessionLocal
+    request_id = get_request_id(request)
+    db = SessionLocal()
+    try:
+        db.execute(text("SELECT 1"))
+    except SQLAlchemyError:
+        return attach_request_id(build_error_response("not_ready", "The database is not reachable.", request_id, 503), request_id)
+    finally:
+        db.close()
+    return build_success_response({"status": "ready"}, request_id=request_id, message="Ready.", status_code=200)
 
 
 @app.get("/{full_path:path}", include_in_schema=False)
