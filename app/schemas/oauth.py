@@ -29,7 +29,7 @@ class OAuth2AuthorizeRequest(BaseModel):
     """Builds the provider's sign-in link with {{variables}} filled in, like every other field."""
     model_config = ConfigDict(extra="forbid")
 
-    auth_url: str = Field(..., min_length=1, max_length=2048)
+    auth_url: str = Field(default="", max_length=2048)  # not needed for a built-in app
     client_id: str = Field(default="", max_length=4096)
     scope: str = Field(default="", max_length=4096)
     audience: str = Field(default="", max_length=2048)
