@@ -268,3 +268,40 @@ class AIAgentRunResponse(BaseModel):
 
 AIAgentRunRequest.model_rebuild()
 AIWorkspaceAgentRequest.model_rebuild()
+
+
+class AIDiagnoseLog(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    level: str = Field(default="INFO", max_length=20)
+    message: str = Field(default="", max_length=4000)
+
+
+class AIDiagnoseTest(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(default="", max_length=500)
+    passed: bool = True
+    error: str | None = Field(default=None, max_length=4000)
+
+
+class AIDiagnoseResponse(BaseModel):
+    """What the send produced: a response, or the error that stopped it."""
+    model_config = ConfigDict(extra="ignore")
+
+    status_code: int | None = Field(default=None, ge=100, le=999)
+    reason_phrase: str | None = Field(default=None, max_length=200)
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: str | None = Field(default=None, max_length=2_000_000)
+    error: str | None = Field(default=None, max_length=4000)
+    duration_ms: float = 0
+    console_logs: list[AIDiagnoseLog] = Field(default_factory=list, max_length=500)
+    test_results: list[AIDiagnoseTest] = Field(default_factory=list, max_length=500)
+    script_error: str | None = Field(default=None, max_length=4000)
+
+
+class AIDiagnoseRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    request: RequestDraft
+    response: AIDiagnoseResponse

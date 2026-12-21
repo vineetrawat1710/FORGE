@@ -2,6 +2,7 @@ import { Code2, Plus, Send, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import RequestEditor from '../../RequestEditor'
 import type { EnvironmentSummary, CollectionSummary, ExecutionResult, RequestDraft, RequestItem, WriteTestsResult, WrittenTest } from '../../types/api'
+import type { Diagnosis, DiagnosisFix } from './Diagnosis'
 import { UrlSyntaxLayer } from './UrlSyntaxLayer'
 import { ResponsePanel } from './ResponsePanel'
 import { EnvironmentPanel } from './EnvironmentPanel'
@@ -43,6 +44,8 @@ type RequestWorkspaceProps = {
   onClearConsole: () => void
   onWriteTests?: () => Promise<WriteTestsResult>
   onAddTests?: (tests: WrittenTest[]) => void
+  onDiagnose?: () => Promise<Diagnosis>
+  onApplyFixes?: (fixes: DiagnosisFix[], send: boolean) => void
   onRefresh: () => void
   onSelectHistory?: (id: string) => void
 }
@@ -82,6 +85,8 @@ export function RequestWorkspace({
   onClearConsole,
   onWriteTests,
   onAddTests,
+  onDiagnose,
+  onApplyFixes,
   onRefresh,
   onSelectHistory
 }: RequestWorkspaceProps) {
@@ -184,7 +189,7 @@ export function RequestWorkspace({
           collection={collections.find(c => c.id === draft.collection_id) || null}
           onEditCollection={draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
       </div>
-        <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} onWriteTests={onWriteTests} onAddTests={onAddTests} />
+        <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} onWriteTests={onWriteTests} onAddTests={onAddTests} draft={draft} onDiagnose={onDiagnose} onApplyFixes={onApplyFixes} />
       </section>
       {activeNav === 'Collections' && <div className="workspace-data-list">{requests.map(item => <button key={item.id} onClick={() => onOpenRequest(item)}><b className={`method-${item.method.toLowerCase()}`}>{item.method}</b> {item.name}<small>{item.url}</small></button>)}</div>}
     </>

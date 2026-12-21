@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { applyFixes, type DiagnosisFix } from './components/dashboard/Diagnosis'
 import { RequestAgentPanel } from './components/dashboard/AIAssistantPanel'
 import { CookiesHost } from './components/dashboard/CookiesModal'
 import { ExampleHost, openExample } from './components/dashboard/ExampleModal'
@@ -187,6 +188,32 @@ export default function DashboardConnected() {
       existing_tests: draft.editor.test_script || null,
     })
   }, [requestEditor.sent, requestEditor.draft])
+
+  const handleDiagnose = useCallback(() => {
+    const sent = requestEditor.sent
+    if (!sent) return Promise.reject(new Error('Send the request first.'))
+    return api.ai.diagnose({
+      request: executionPayloadFromDraft(requestEditor.draft, requestEditor.active),
+      response: {
+        status_code: sent.status_code ?? null, reason_phrase: sent.reason_phrase || null, headers: sent.headers || {}, body: (sent.body || '').slice(0, 1_900_000),
+        error: sent.error || null, duration_ms: sent.duration_ms || 0, script_error: sent.script_error || null,
+        console_logs: (sent.console_logs || []).slice(-200).map(l => ({ level: l.level, message: String(l.message).slice(0, 3900) })),
+        test_results: (sent.test_results || []).slice(0, 400).map(t => ({ name: t.name, passed: t.passed, error: (t as { error?: string | null }).error || null })),
+      },
+    })
+  }, [requestEditor.sent, requestEditor.draft, requestEditor.active])
+
+  // "Apply and send": the fixed request is in the editor on the next render, then it is sent
+  const [sendAfterFix, setSendAfterFix] = useState(false)
+  const handleApplyFixes = useCallback((fixes: DiagnosisFix[], send: boolean) => {
+    requestEditor.setDraft(applyFixes(requestEditor.draft, fixes))
+    if (send) setSendAfterFix(true)
+  }, [requestEditor])
+  useEffect(() => {
+    if (!sendAfterFix) return
+    setSendAfterFix(false)
+    void requestEditor.execute()
+  }, [sendAfterFix, requestEditor])
 
   const handleAddTests = useCallback((tests: WrittenTest[]) => {
     const draft = requestEditor.draft
@@ -440,6 +467,8 @@ export default function DashboardConnected() {
         }}
         onWriteTests={handleWriteTests}
         onAddTests={handleAddTests}
+        onDiagnose={handleDiagnose}
+        onApplyFixes={handleApplyFixes}
         onRefresh={workspace.load}
         onSelectHistory={handleSelectHistory}
       />)}

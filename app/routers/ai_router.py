@@ -6,7 +6,7 @@ from typing import List
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIConversationCreate, AIConversationResponse
+from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIDiagnoseRequest, AIConversationCreate, AIConversationResponse
 from app.schemas.user import UserResponse
 from app.ai.agent.request_agent import RequestAgent
 from app.ai.agent.workspace_agent import WorkspaceAgent
@@ -161,6 +161,53 @@ async def write_tests(payload: AIWriteTestsRequest, current_user: UserResponse =
     except GroqError as exc:
         logger.warning("write-tests failed for user %s: %s", current_user.id, exc)
         raise HTTPException(status_code=503, detail="The AI is busy right now. Try again in a minute.") from exc
+
+
+@router.post("/diagnose")
+async def diagnose_failure(payload: AIDiagnoseRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Why did this fail? Forge's own checks, then the AI; returns cause, evidence and fixes the page can apply."""
+    import json as _json
+
+    from app.ai import diagnose as dx
+    from app.core.config import get_settings
+    from app.models.request import RequestExecutionHistory
+    from app.models.user import User
+    from app.services.execution_service import ExecutionService, _layer_under, _with_collection_variables
+
+    check_rate_limit(str(current_user.id))
+    draft = payload.request
+    ex = ExecutionService(db)
+    env = ex._get_active_environment(current_user.id)
+    collection_id = draft.collection_id
+    if collection_id is None and draft.request_id is not None:
+        from app.models.request import Request as _Request
+        saved = db.get(_Request, draft.request_id)
+        if saved is not None and saved.user_id == current_user.id:
+            collection_id = saved.collection_id
+    collection = ex._collection_for(type("R", (), {"collection_id": collection_id})(), current_user)
+    owner = db.get(User, current_user.id)
+    variables = _layer_under(owner.global_variables if owner is not None else None, _with_collection_variables(collection, env.variables if env else None))
+
+    history_note: list[str] = []
+    if draft.request_id is not None:
+        last = (db.query(RequestExecutionHistory)
+                .filter(RequestExecutionHistory.user_id == current_user.id, RequestExecutionHistory.request_id == draft.request_id,
+                        RequestExecutionHistory.status_code >= 200, RequestExecutionHistory.status_code < 400)
+                .order_by(RequestExecutionHistory.executed_at.desc()).first())
+        if last is not None:
+            try:
+                history_note = dx.last_success_diff(dx.request_view(draft), _json.loads(last.request_snapshot), last.executed_at)
+            except (ValueError, TypeError, AttributeError):
+                history_note = []
+
+    provider = None
+    try:
+        from app.ai.providers.groq_provider import GroqProvider
+        provider = GroqProvider(model=get_settings().ai_chat_model)
+    except Exception:  # noqa: BLE001  (no AI configured: Forge's own checks still answer)
+        provider = None
+    return await dx.diagnose(provider, dx.request_view(draft), payload.response.model_dump(), variables,
+                             env.name if env else None, history_note)
 
 
 @router.post("/generate-request")

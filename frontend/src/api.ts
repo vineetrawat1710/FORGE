@@ -241,6 +241,7 @@ export const api = {
     workspaceAgent: (value: unknown) => request<AgentResult>('/api/v1/ai/workspace-agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
     chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), 
     generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), 
+    diagnose: (payload: { request: unknown; response: unknown }) => request<import('./components/dashboard/Diagnosis').Diagnosis>('/api/v1/ai/diagnose', { method: 'POST', ...body(payload) }),
     writeTests: (value: unknown) => request<WriteTestsResult>('/api/v1/ai/write-tests', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     explainResponse: (value: unknown) => request('/api/v1/ai/explain-response', { method: 'POST', ...body(value) }), 
     generateCode: (value: unknown) => request('/api/v1/ai/generate-code', { method: 'POST', ...body(value) }), 

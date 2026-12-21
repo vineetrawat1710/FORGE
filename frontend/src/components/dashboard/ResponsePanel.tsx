@@ -1,8 +1,9 @@
 import { getPrefs } from '../../prefs'
 import { openCookies } from './CookiesModal'
 import { useMemo, useState, useRef, useEffect } from 'react'
-import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown, BookmarkPlus, Sparkles } from 'lucide-react'
-import type { ExecutionResult, ConsoleLog, WriteTestsResult, WrittenTest } from '../../types/api'
+import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown, BookmarkPlus, Sparkles, CircleHelp } from 'lucide-react'
+import type { ExecutionResult, ConsoleLog, RequestDraft, WriteTestsResult, WrittenTest } from '../../types/api'
+import { DiagnosisCard, type Diagnosis, type DiagnosisFix } from './Diagnosis'
 import { WRITE_TESTS_EVENT, WrittenTests } from './WriteTests'
 import { HelperNeeded } from './HelperSetup'
 
@@ -15,6 +16,9 @@ type ResponsePanelProps = {
   onRetry?: () => void  // send again (after the local helper starts)
   onWriteTests?: () => Promise<WriteTestsResult>  // AI writes pm.test checks for this response
   onAddTests?: (tests: WrittenTest[]) => void
+  draft?: RequestDraft
+  onDiagnose?: () => Promise<Diagnosis>  // why did this send fail
+  onApplyFixes?: (fixes: DiagnosisFix[], send: boolean) => void
 }
 
 type ResponseTab = 'Pretty' | 'Raw' | 'Headers' | 'Cookies' | 'Tests' | 'Timeline' | 'Console'
@@ -56,7 +60,7 @@ const ConsoleRow = ({ log, expanded, toggle }: { log: ConsoleLog, expanded: bool
   )
 }
 
-export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample, onRetry, onWriteTests, onAddTests }: ResponsePanelProps) {
+export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample, onRetry, onWriteTests, onAddTests, draft, onDiagnose, onApplyFixes }: ResponsePanelProps) {
   const [activeTab, setActiveTab] = useState<ResponseTab>('Pretty')
   const [writing, setWriting] = useState(false)
   const [written, setWritten] = useState<WriteTestsResult | null>(null)
@@ -64,7 +68,19 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
   const [justAdded, setJustAdded] = useState(0)
   const canWrite = Boolean(onWriteTests && sent && sent.status_code != null)
   const sendKey = sent ? `${sent.status_code}|${sent.duration_ms}|${sent.body?.length ?? 0}` : ''
-  useEffect(() => { setWritten(null); setWriteError(''); setJustAdded(0) }, [sendKey])  // a new send: start over
+  useEffect(() => { setWritten(null); setWriteError(''); setJustAdded(0); setDiagnosis(null); setDiagError(''); setApplied(false) }, [sendKey])  // a new send: start over
+  const [diagnosis, setDiagnosis] = useState<Diagnosis | null>(null)
+  const [diagnosing, setDiagnosing] = useState(false)
+  const [diagError, setDiagError] = useState('')
+  const [applied, setApplied] = useState(false)
+  const failed = Boolean(sent && !sent.helper_needed && (sent.status_code == null || sent.status_code >= 400 || sent.script_error || (sent.test_results || []).some(t => !t.passed)))
+  const diagnose = async () => {
+    if (!onDiagnose || diagnosing) return
+    setDiagnosing(true); setDiagError(''); setDiagnosis(null); setApplied(false)
+    try { setDiagnosis(await onDiagnose()) }
+    catch (error) { setDiagError(error instanceof Error ? error.message : 'Could not check this response.') }
+    finally { setDiagnosing(false) }
+  }
   const writeTests = async () => {
     if (!onWriteTests || writing) return
     setActiveTab('Tests'); setWriting(true); setWriteError(''); setWritten(null); setJustAdded(0)
@@ -243,12 +259,16 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
         </span>
       </div>
       {sent ? <div className="response-actions">
+        {failed && onDiagnose && <button className="quiet-button" onClick={() => void diagnose()} disabled={diagnosing}><CircleHelp size={13} /> {diagnosing ? 'Checking…' : 'Why did this fail?'}</button>}
         {canWrite && writeButton('Write tests')}
         {sent.status_code != null && <button className="quiet-button" disabled={!onSaveExample} title={onSaveExample ? 'Keep this response as a documented example of the request' : 'Save the request first, then save its responses as examples'} onClick={onSaveExample}><BookmarkPlus size={13} /> Save as example</button>}
         <button className="quiet-button" onClick={onClear}>Clear</button>
       </div> : null}
       <div className="response-tabs">{responseTabs.map(label => <button key={label} type="button" className={label === activeTab ? 'active' : ''} onClick={() => setActiveTab(label)}>{label}{label === 'Tests' && sent && (sent.test_results?.length || sent.script_error) ? <span className={`tab-count ${(sent.test_results || []).every(t => t.passed) && !sent.script_error ? 'ok' : 'bad'}`}>{(sent.test_results || []).filter(t => t.passed).length}/{sent.test_results?.length || 0}</span> : null}</button>)}</div>
     </div>
+    {diagnosis && draft && <DiagnosisCard diagnosis={diagnosis} draft={draft} applied={applied}
+      onApply={send => { onApplyFixes?.(diagnosis.fixes, send); setApplied(true) }} onDismiss={() => setDiagnosis(null)} />}
+    {diagError && <p className="diagnosis-error" role="alert">{diagError}</p>}
     <div className="response-view-label">{activeTab} view</div>
     <div className="response-viewer" style={activeTab === 'Console' ? { padding: '16px 24px', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : undefined}>
       {sent?.helper_needed && onRetry && activeTab !== 'Console' ? <HelperNeeded url={sent.helper_url} onReady={onRetry} /> : sent ? renderContent() : (
