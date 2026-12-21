@@ -62,7 +62,7 @@ export function HelperSteps({ state }: { state: HelperState | null }) {
       ) : (
         <div className={`helper-status ${state?.running ? 'on' : 'off'}`} role="status"><i aria-hidden="true" />{!state ? 'Looking for the helper…' : state.running ? `Connected · helper ${state.version || ''}` : 'Waiting for the helper to start…'}</div>
       )}
-      {!state?.running && !state?.blocked && <p className="helper-need">If your browser asks to let this site connect to devices on your network, choose <b>Allow</b>: that is how Forge reaches the helper.</p>}
+      {!state?.running && !state?.blocked && <p className="helper-need">If your browser asks to let this site connect to devices on your network, choose <b>Allow</b>: that is how Forge reaches the helper. Blocked it by mistake? Click the icon left of the address bar, then <b>Site settings</b> → <b>Local network access</b> → <b>Allow</b>, and reload.</p>}
     </div>
   )
 }
