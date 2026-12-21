@@ -758,3 +758,25 @@
 .workspace-app .explorer-empty-card .eec-secondary{border:1px solid var(--border);background:transparent;color:var(--text)}
 .workspace-app .explorer-empty-card .eec-secondary:hover{border-color:var(--accent);color:var(--accent)}
 .workspace-app .explorer-empty-card button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* History: nothing sent yet (left-aligned, sample rows show what an entry looks like) */
+.workspace-app .history-empty{display:grid;grid-template-columns:minmax(0,1fr);gap:22px;padding:18px 16px 28px;max-width:860px}
+.workspace-app .history-ghost{display:grid;border:1px solid var(--border);border-radius:8px;overflow:hidden;opacity:.55;pointer-events:none;user-select:none}
+.workspace-app .history-ghost-row{display:grid;grid-template-columns:64px minmax(0,1fr) 48px 64px 90px;gap:12px;align-items:center;padding:10px 14px;font-size:12px;color:var(--text-muted)}
+.workspace-app .history-ghost-row+.history-ghost-row{border-top:1px solid var(--border)}
+.workspace-app .history-ghost-row b{font-size:11px;font-weight:700}
+.workspace-app .history-ghost-row .hg-url{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-family:var(--mono,ui-monospace,monospace);color:var(--text)}
+.workspace-app .history-ghost-row .hg-status{font-weight:600}
+.workspace-app .history-ghost-row .hg-status.ok{color:var(--syntax-get,#347043)}
+.workspace-app .history-ghost-row .hg-status.bad{color:var(--syntax-delete,#B34C3F)}
+.workspace-app .history-ghost-row .hg-bar{height:6px;border-radius:3px;background:var(--surface-2)}
+.workspace-app .history-empty-text{max-width:560px}
+.workspace-app .history-empty-text strong{display:block;margin-bottom:6px;color:var(--text);font-size:15px;font-weight:600}
+.workspace-app .history-empty-text p{margin:0 0 12px;color:var(--text-muted);font-size:13px;line-height:1.55}
+.workspace-app .history-empty-text ul{display:grid;gap:6px;margin:0 0 16px;padding:0;list-style:none;font-size:12.5px;color:var(--text-muted)}
+.workspace-app .history-empty-text li span{display:inline-block;min-width:56px;margin-right:8px;color:var(--text);font-weight:600}
+.workspace-app .history-empty-text button{height:32px;padding:0 14px;border:1px solid var(--accent-solid);border-radius:6px;background:var(--accent-solid);color:#fff;font-size:12.5px;font-weight:600;cursor:pointer}
+.workspace-app .history-empty-text button:hover{filter:brightness(1.08)}
+.workspace-app .history-empty-text button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.workspace-app .history-empty-filtered{display:flex;flex-direction:column;gap:4px;padding:20px 16px;font-size:13px;color:var(--text-muted)}
+.workspace-app .history-empty-filtered strong{color:var(--text);font-weight:600}

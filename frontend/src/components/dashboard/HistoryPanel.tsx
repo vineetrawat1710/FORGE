@@ -7,11 +7,13 @@ import type { EnvironmentSummary, CollectionSummary } from '../../types/api'
 export function HistoryPanel({ 
   collections = [], 
   environments = [],
-  onSelect 
+  onSelect,
+  onStartRequest
 }: { 
   collections?: CollectionSummary[], 
   environments?: EnvironmentSummary[],
-  onSelect?: (id: string) => void 
+  onSelect?: (id: string) => void,
+  onStartRequest?: () => void
 }) {
   const [history, setHistory] = useState<any[]>([])
   const [loading, setLoading] = useState(false)
@@ -319,7 +321,31 @@ export function HistoryPanel({
           {loading && history.length === 0 ? (
             <div style={{ padding: '24px', fontSize: '13px', color: 'var(--text-muted)', textAlign: 'center' }}>Loading history...</div>
           ) : history.length === 0 ? (
-            <div style={{ padding: '24px', fontSize: '13px', color: 'var(--text-muted)', textAlign: 'center' }}>No execution history found.</div>
+            search || methods.length > 0 || statusClasses.length > 0 || environmentId !== 'all' || collectionId !== 'all' || responseTime !== 'any' || dateRange !== 'any' ? (
+              <div className="history-empty history-empty-filtered">
+                <strong>No runs match these filters.</strong>
+                <span>Try a shorter search or remove a filter above.</span>
+              </div>
+            ) : (
+              <div className="history-empty">
+                <div className="history-ghost" aria-hidden="true">
+                  {[['GET', '/users/42', '200', '84 ms', 'ok'], ['POST', '/orders', '201', '212 ms', 'ok'], ['DELETE', '/sessions/7', '404', '61 ms', 'bad']].map(([m, u, s, t, k]) => (
+                    <div className="history-ghost-row" key={u}>
+                      <b className={`method-${m.toLowerCase()}`}>{m}</b><span className="hg-url">https://api.example.com{u}</span><span className={`hg-status ${k}`}>{s}</span><span>{t}</span><span className="hg-bar" />
+                    </div>
+                  ))}
+                </div>
+                <div className="history-empty-text">
+                  <strong>Nothing sent yet</strong>
+                  <p>Every request you send lands here with its response, status, timing and the environment it used. Open one to see exactly what went out and what came back, or send it again.</p>
+                  <ul>
+                    <li><span>Search</span> by URL, or filter by method, status, environment or collection</li>
+                    <li><span>Kept</span> until you clear it; saved requests are never touched</li>
+                  </ul>
+                  {onStartRequest && <button type="button" onClick={onStartRequest}>Open the request builder</button>}
+                </div>
+              </div>
+            )
           ) : (
             history.map((item, idx) => {
               const success = item.status_code >= 200 && item.status_code < 300
@@ -360,7 +386,7 @@ export function HistoryPanel({
         </div>
 
         {/* Footer Pagination */}
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', marginTop: 'auto' }}>
+        <div style={{ display: total === 0 ? 'none' : 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '16px 0', marginTop: 'auto' }}>
           <div /> {/* Spacer */}
           <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
             <button className="icon-button" disabled={page === 1} onClick={() => setPage(page - 1)} style={{ padding: '6px', border: '1px solid var(--border)', borderRadius: '4px', opacity: page === 1 ? 0.5 : 1, cursor: page === 1 ? 'not-allowed' : 'pointer' }}><ChevronLeft size={16}/></button>

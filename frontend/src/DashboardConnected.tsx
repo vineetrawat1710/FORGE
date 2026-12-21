@@ -401,6 +401,7 @@ export default function DashboardConnected() {
         onDraftChange={requestEditor.setDraft}
         onActiveTabChange={setActiveTab}
         onNewRequest={() => requestEditor.reset()}
+        onShowBuilder={() => setActiveNav('Collections')}
         onOpenRequest={requestEditor.openRequest}
         onSave={requestEditor.save}
         onSend={requestEditor.execute}

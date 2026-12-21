@@ -31,6 +31,7 @@ type RequestWorkspaceProps = {
   onDraftChange: (draft: RequestDraft) => void
   onActiveTabChange: (tab: string) => void
   onNewRequest: () => void
+  onShowBuilder?: () => void
   onOpenRequest: (request: RequestItem) => void
   onSave: () => void
   onSend: () => void
@@ -67,6 +68,7 @@ export function RequestWorkspace({
   onDraftChange,
   onActiveTabChange,
   onNewRequest,
+  onShowBuilder,
   onOpenRequest,
   onSave,
   onSend,
@@ -191,6 +193,7 @@ export function RequestWorkspace({
         collections={collections}
         environments={environments}
         onSelect={onSelectHistory} 
+        onStartRequest={onShowBuilder}
       />
     )}
     {codeOpen && <CodeSnippetModal draft={draft.editor.authorization?.type === 'inherit'
