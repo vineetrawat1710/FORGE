@@ -352,6 +352,7 @@ Answer with JSON only:
 Rules:
 - Evidence is written for a person: full sentences like 'The response says "Body must be JSON".' or
   'No Content-Type header was sent.' Never paste raw JSON, field dumps or "key": value fragments.
+- forge_notes are hints for you. State the facts behind them directly; never write "Forge notes", "the data shows" or similar.
 - Use only what the data shows. Quote the response's own error message when there is one. Never guess at server internals.
 - side "server": the API is at fault (5xx, outage, bug, rate limit). Then fixes is [].
 - A fix is one of:
@@ -426,7 +427,7 @@ def clean_fixes(fixes: Any, req: dict[str, Any], variables: dict[str, dict] | No
 def _readable(line: str) -> bool:
     """A sentence, not a pasted JSON fragment."""
     text = line.strip()
-    return bool(text) and text[0] not in '"{[' and not re.search(r'"\s*:\s*["\[{\d]', text) and len(re.findall(r"[A-Za-z]{2,}", text)) >= 3
+    return bool(text) and text[0] not in '"{[' and not re.match(r"(?i)forge('s)? (notes?|checks?)", text) and not re.search(r'"\s*:\s*["\[{\d]', text) and len(re.findall(r"[A-Za-z]{2,}", text)) >= 3
 
 
 def parse_ai(content: str) -> dict[str, Any] | None:
