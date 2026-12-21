@@ -1,4 +1,4 @@
-import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult } from './types/api'
+import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse } from './types/api'
 import { helperSend, type RelayJob } from './localHelper'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -246,6 +246,6 @@ export const api = {
       remove: (id: string) => request(`/api/v1/ai/conversations/${id}`, { method: 'DELETE' }),
     }
   },
-  imports: { parseCurl: (content: string) => request<any>('/api/v1/import/curl/parse', { method: 'POST', ...body({ content }) }), postman: (value: unknown) => request('/api/v1/import/postman', { method: 'POST', ...body(value) }), postmanPreview: (value: unknown) => request<any>('/api/v1/import/postman/preview', { method: 'POST', ...body(value) }), openapi: (value: unknown) => request('/api/v1/import/openapi', { method: 'POST', ...body(value) }), curl: (value: unknown) => request('/api/v1/import/curl', { method: 'POST', ...body(value) }) },
+  imports: { parseCurl: (content: string) => request<any>('/api/v1/import/curl/parse', { method: 'POST', ...body({ content }) }), postman: (value: unknown) => request('/api/v1/import/postman', { method: 'POST', ...body(value) }), postmanPreview: (value: unknown) => request<any>('/api/v1/import/postman/preview', { method: 'POST', ...body(value) }), openapi: (value: unknown) => request('/api/v1/import/openapi', { method: 'POST', ...body(value) }), openapiPreview: (value: unknown) => request<OpenAPIPreviewResponse>('/api/v1/import/openapi/preview', { method: 'POST', timeoutMs: 40000, ...body(value) }), curl: (value: unknown) => request('/api/v1/import/curl', { method: 'POST', ...body(value) }) },
   exports: { postman: (id: string) => request<any>(`/api/v1/export/postman/${id}`), openapi: (id: string) => request<any>(`/api/v1/export/openapi/${id}`), curl: (id: string) => request<any>(`/api/v1/export/curl/${id}`) },
 }

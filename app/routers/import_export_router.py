@@ -9,7 +9,9 @@ from app.core.database import get_db
 from app.dependencies import get_current_user
 from app.schemas.import_export import ExportResponse, ImportSummary, PostmanPreviewResponse
 from app.schemas.user import UserResponse
+from app.core.exceptions import ImportValidationError
 from app.services.import_export_service import ImportExportService
+from app.utils.spec_fetch import fetch_spec
 
 router = APIRouter(prefix="/api/v1", tags=["import-export"])
 
@@ -38,14 +40,44 @@ def import_postman(
     )
 
 
+@router.post("/import/openapi/preview")
+async def import_openapi_preview(
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+    content: str | None = Body(default=None, max_length=5_000_000),
+    url: str | None = Body(default=None, max_length=2000),
+) -> dict:
+    """What an OpenAPI/Swagger import would create. Give the document's text, or a link to fetch it from;
+    the fetched text comes back so the import itself does not download it again."""
+    if not content and not url:
+        raise ImportValidationError("Paste a document or a link.")
+    if url and not content:
+        content = await fetch_spec(url)
+        if _looks_like_postman(content):  # one box for every kind of link: say what it is, the page imports it as Postman
+            return {"kind": "postman", "content": content, "source_url": url}
+    preview = ImportExportService(db).import_openapi_preview(current_user, content, source_url=url or None)
+    return {"kind": "openapi", **preview, "content": content if url else None, "source_url": url or None}
+
+
+def _looks_like_postman(content: str) -> bool:
+    try:
+        doc = json.loads(content)
+    except ValueError:
+        return False
+    info = doc.get("info") if isinstance(doc, dict) else None
+    return isinstance(info, dict) and ("postman" in str(info.get("schema", "")).lower() or "_postman_id" in info)
+
+
 @router.post("/import/openapi", response_model=ImportSummary, status_code=status.HTTP_201_CREATED)
 def import_openapi(
     current_user: UserResponse = Depends(get_current_user),
     db: Session = Depends(get_db),
-    content: str = Body(...),
-    collection_name: str | None = Body(default=None),
+    content: str = Body(..., max_length=5_000_000),
+    collection_name: str | None = Body(default=None, max_length=120),
+    collection_id: UUID | None = Body(default=None),
+    source_url: str | None = Body(default=None, max_length=2000),
 ) -> ImportSummary:
-    return ImportExportService(db).import_openapi(current_user, content, collection_name=collection_name)
+    return ImportExportService(db).import_openapi(current_user, content, collection_name=collection_name, collection_id=collection_id, source_url=source_url)
 
 
 @router.post("/import/curl/parse")

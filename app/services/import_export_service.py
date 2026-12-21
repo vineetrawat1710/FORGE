@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from datetime import datetime, timedelta, timezone
 import shlex
 from types import SimpleNamespace
 
@@ -31,9 +32,9 @@ class ImportExportService:
         self.collection_service = CollectionService(db)
         self._pending_examples: dict[int, tuple] = {}  # Postman examples waiting for their request row
 
-    def _limit_requests(self, count: int) -> None:
-        if count > 100:
-            raise ImportLimitExceededError("Import exceeds the maximum request count.")
+    def _limit_requests(self, count: int, limit: int = 100) -> None:
+        if count > limit:
+            raise ImportLimitExceededError(f"This has {count} requests; one import can bring in at most {limit}.")
 
     def _build_request(self, user: User, collection_id: UUID | None, parsed) -> RequestCreate:
         kind, body = request_bodies.from_postman(parsed.body)
@@ -59,7 +60,7 @@ class ImportExportService:
         return payload
 
     def _apply_collection_settings(self, user: User, collection_id: UUID, parsed) -> None:
-        """A new collection from Postman keeps its collection-level auth and variables."""
+        """A new collection keeps its collection-level auth and variables (from Postman or an OpenAPI spec)."""
         collection = self.db.get(Collection, collection_id)
         if collection is None or collection.user_id != user.id:
             return
@@ -94,8 +95,11 @@ class ImportExportService:
             collection = Collection(user_id=user.id, name=name, description=description, is_favorite=False)
             self.db.add(collection)
             self.db.flush()
-        for payload in requests:
+        # The sidebar lists newest first: stamp the first request newest so the file's order is kept.
+        start = datetime.now(timezone.utc)
+        for index, payload in enumerate(requests):
             request = Request(
+                created_at=start - timedelta(milliseconds=index),
                 user_id=user.id,
                 collection_id=collection.id,
                 environment_id=payload.environment_id,
@@ -115,7 +119,7 @@ class ImportExportService:
             self.db.add(request)
             self.db.flush()
             for header in payload.headers:
-                self.db.add(RequestHeader(request_id=request.id, key=header.key, value=header.value, enabled=header.enabled))
+                self.db.add(RequestHeader(request_id=request.id, key=header.key, value=header.value, enabled=header.enabled, description=header.description))
             for query_parameter in payload.query_parameters:
                 self.db.add(
                     RequestQueryParameter(
@@ -123,6 +127,7 @@ class ImportExportService:
                         key=query_parameter.key,
                         value=query_parameter.value,
                         enabled=query_parameter.enabled,
+                        description=query_parameter.description,
                     )
                 )
             if payload.authorization.type != AuthorizationType.NONE:
@@ -161,15 +166,30 @@ class ImportExportService:
             environment_id=None
         )
 
-    def import_openapi(self, user: User, content: str, collection_name: str | None = None) -> ImportSummary:
-        parsed = parse_openapi_document(content)
-        self._limit_requests(len(parsed.requests))
-        request_payloads = []
-        for item in parsed.requests:
-            item.url = self._normalize_url(parsed.base_url, item.url)
-            request_payloads.append(self._build_request(user, None, item))
-        collection_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads)
-        return ImportSummary(source_type="openapi", collections_created=1, requests_created=len(request_payloads), skipped_items=0, collection_id=str(collection_id))
+    OPENAPI_LIMIT = 300
+
+    def import_openapi_preview(self, user: User, content: str, source_url: str | None = None) -> dict:
+        parsed = parse_openapi_document(content, source_url)
+        auth = auth_from_postman(parsed.auth) if parsed.auth else None
+        return {
+            "name": parsed.name,
+            "requests_count": len(parsed.requests),
+            "base_url": parsed.base_url,
+            "auth": auth.type.value if auth is not None else "none",
+            "variables": [k for k in parsed.variables if k != "baseUrl"][:30],
+            "examples_count": sum(len(r.examples) for r in parsed.requests),
+            "limit": self.OPENAPI_LIMIT,
+        }
+
+    def import_openapi(self, user: User, content: str, collection_name: str | None = None, collection_id: UUID | None = None, source_url: str | None = None) -> ImportSummary:
+        parsed = parse_openapi_document(content, source_url)
+        self._limit_requests(len(parsed.requests), self.OPENAPI_LIMIT)
+        request_payloads = [self._build_request(user, None, item) for item in parsed.requests]
+        created = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id)
+        if not collection_id:
+            self._apply_collection_settings(user, created, parsed)
+        return ImportSummary(source_type="openapi", collections_created=0 if collection_id else 1, requests_created=len(request_payloads),
+                             environments_created=0, skipped_items=0, collection_id=str(created), environment_id=None)
 
     def parse_curl(self, user: User, content: str) -> dict:
         """Parse a cURL command into request fields without saving anything (Import cURL fills the editor)."""
@@ -268,14 +288,21 @@ class ImportExportService:
         for request in requests:
             if request.collection_id != collection_id:
                 continue
-            parsed_url = urlparse(request.url)
-            path = parsed_url.path or "/"
+            raw = re.sub(r"^\{\{[^}]+\}\}", "", request.url.split("?")[0])  # {{baseUrl}}/pets -> /pets
+            path = (urlparse(raw).path if raw.startswith(("http://", "https://")) else raw) or "/"
+            path = re.sub(r"\{\{\s*([A-Za-z0-9_]+)\s*\}\}", r"{\1}", path)  # {{petId}} -> {petId}
+            if not path.startswith("/"):
+                path = "/" + path
             paths.setdefault(path, {})[request.method.lower()] = {
                 "summary": request.name,
                 "description": request.description,
                 "responses": {"200": {"description": "Success"}},
             }
-        return {"openapi": "3.0.3", "info": {"title": collection.name, "version": "1.0.0"}, "paths": paths}
+        base = next((v.get("value") for v in (collection.variables or []) if isinstance(v, dict) and v.get("key") in ("baseUrl", "base_url") and v.get("value")), None)
+        document = {"openapi": "3.0.3", "info": {"title": collection.name, "version": "1.0.0"}, "paths": paths}
+        if base:
+            document["servers"] = [{"url": base}]
+        return document
 
     def export_curl(self, user: User, request_id: UUID) -> str:
         request = self.db.query(Request).filter(Request.id == request_id).one_or_none()

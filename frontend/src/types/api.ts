@@ -95,6 +95,19 @@ export type ImportSummary = {
   notes: string[]
 }
 
+export type OpenAPIPreviewResponse = {
+  kind?: 'openapi' | 'postman'
+  name: string
+  requests_count: number
+  base_url: string
+  auth: string
+  variables: string[]
+  examples_count: number
+  limit: number
+  content?: string | null
+  source_url?: string | null
+}
+
 export type PostmanPreviewResponse = {
   name: string
   requests_count: number
