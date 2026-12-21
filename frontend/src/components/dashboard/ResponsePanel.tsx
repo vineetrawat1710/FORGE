@@ -1,8 +1,9 @@
 import { getPrefs } from '../../prefs'
 import { openCookies } from './CookiesModal'
 import { useMemo, useState, useRef, useEffect } from 'react'
-import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown, BookmarkPlus } from 'lucide-react'
-import type { ExecutionResult, ConsoleLog } from '../../types/api'
+import { Info, ArrowRight, CheckCircle2, AlertTriangle, XCircle, ChevronRight, ChevronDown, BookmarkPlus, Sparkles } from 'lucide-react'
+import type { ExecutionResult, ConsoleLog, WriteTestsResult, WrittenTest } from '../../types/api'
+import { WRITE_TESTS_EVENT, WrittenTests } from './WriteTests'
 import { HelperNeeded } from './HelperSetup'
 
 type ResponsePanelProps = {
@@ -12,6 +13,8 @@ type ResponsePanelProps = {
   onSaveExample?: () => void  // missing: the request is not saved yet
   onClearConsole?: () => void
   onRetry?: () => void  // send again (after the local helper starts)
+  onWriteTests?: () => Promise<WriteTestsResult>  // AI writes pm.test checks for this response
+  onAddTests?: (tests: WrittenTest[]) => void
 }
 
 type ResponseTab = 'Pretty' | 'Raw' | 'Headers' | 'Cookies' | 'Tests' | 'Timeline' | 'Console'
@@ -53,8 +56,31 @@ const ConsoleRow = ({ log, expanded, toggle }: { log: ConsoleLog, expanded: bool
   )
 }
 
-export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample, onRetry }: ResponsePanelProps) {
+export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample, onRetry, onWriteTests, onAddTests }: ResponsePanelProps) {
   const [activeTab, setActiveTab] = useState<ResponseTab>('Pretty')
+  const [writing, setWriting] = useState(false)
+  const [written, setWritten] = useState<WriteTestsResult | null>(null)
+  const [writeError, setWriteError] = useState('')
+  const [justAdded, setJustAdded] = useState(0)
+  const canWrite = Boolean(onWriteTests && sent && sent.status_code != null)
+  const sendKey = sent ? `${sent.status_code}|${sent.duration_ms}|${sent.body?.length ?? 0}` : ''
+  useEffect(() => { setWritten(null); setWriteError(''); setJustAdded(0) }, [sendKey])  // a new send: start over
+  const writeTests = async () => {
+    if (!onWriteTests || writing) return
+    setActiveTab('Tests'); setWriting(true); setWriteError(''); setWritten(null); setJustAdded(0)
+    try { setWritten(await onWriteTests()) }
+    catch (error) { setWriteError(error instanceof Error ? error.message : 'Could not write tests.') }
+    finally { setWriting(false) }
+  }
+  const writeRef = useRef(writeTests)
+  writeRef.current = writeTests
+  useEffect(() => {
+    const listen = () => { void writeRef.current() }
+    window.addEventListener(WRITE_TESTS_EVENT, listen)
+    return () => window.removeEventListener(WRITE_TESTS_EVENT, listen)
+  }, [])
+  const addTests = (tests: WrittenTest[]) => { onAddTests?.(tests); setWritten(null); setJustAdded(tests.length) }
+  const writeButton = (label: string) => <button type="button" className="quiet-button write-tests-button" onClick={() => void writeTests()} disabled={writing}><Sparkles size={13} /> {writing ? 'Writing tests…' : label}</button>
   const [expandedLogs, setExpandedLogs] = useState<Set<number>>(new Set())
   const consoleEndRef = useRef<HTMLDivElement>(null)
   
@@ -142,16 +168,27 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
     
     if (activeTab === 'Tests') {
       const results = sent.test_results || []
-      if (!results.length && !sent.script_error) return <div className="response-empty">
+      if (writing) return <div className="response-empty written-wait" role="status">
+        <strong>Writing tests…</strong>
+        <span>The AI reads this response, then Forge runs every test it writes against it and keeps only the ones that pass.</span>
+      </div>
+      if (written) return <WrittenTests result={written} onAdd={addTests} onDiscard={() => setWritten(null)} />
+      const errorNote = writeError ? <div className="written-error" role="alert">{writeError}</div> : null
+      if (!results.length && !sent.script_error) return <div className="response-empty tests-empty">
         <strong style={{ display: 'block', marginBottom: '6px' }}>No tests in this request</strong>
-        <span>Tests are pm.test checks that run after every send, for example “status is 200” or “body has an id”. Add them in Scripts → Tests (there are ready-made snippets), or ask the AI to write them.</span>
+        <span>Tests are pm.test checks that run after every send, for example “status is 200” or “body has an id”. Let the AI write them from this response, or add your own in Scripts → Tests.</span>
+        {canWrite && <div className="written-cta">{writeButton('Write tests with AI')}</div>}
+        {errorNote}
       </div>
       const passed = results.filter(t => t.passed).length
       return <div className="test-results">
         <div className="response-view-note">Results of the pm.test checks in this request's Scripts → Tests, run against this response.</div>
         <div className={`test-summary ${passed === results.length && !sent.script_error ? 'all-passed' : 'has-failures'}`}>
           <strong>{passed}/{results.length} passed</strong>{results.length - passed > 0 && <span>{results.length - passed} failed</span>}
+          {canWrite && <span className="test-summary-action">{writeButton('Write more tests')}</span>}
         </div>
+        {justAdded > 0 && <div className="written-added" role="status">Added {justAdded} test{justAdded === 1 ? '' : 's'} to Scripts → Tests. They run on every send; save the request to keep them.</div>}
+        {errorNote}
         {sent.script_error && <div className="test-row failed"><span className="test-badge">ERROR</span><div><strong>Test script error</strong><code>{sent.script_error}</code></div></div>}
         {results.map((t, i) => <div key={i} className={`test-row ${t.skipped ? 'skipped' : t.passed ? 'passed' : 'failed'}`}>
           <span className="test-badge">{t.skipped ? 'SKIP' : t.passed ? 'PASS' : 'FAIL'}</span>
@@ -206,6 +243,7 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
         </span>
       </div>
       {sent ? <div className="response-actions">
+        {canWrite && writeButton('Write tests')}
         {sent.status_code != null && <button className="quiet-button" disabled={!onSaveExample} title={onSaveExample ? 'Keep this response as a documented example of the request' : 'Save the request first, then save its responses as examples'} onClick={onSaveExample}><BookmarkPlus size={13} /> Save as example</button>}
         <button className="quiet-button" onClick={onClear}>Clear</button>
       </div> : null}

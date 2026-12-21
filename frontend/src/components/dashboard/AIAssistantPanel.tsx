@@ -1,4 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
+import { requestWriteTests } from './WriteTests'
 import { Bot, X, Send, Play, CheckCircle, XCircle, Clock, Shield, Zap, Search, FileText, Bug, Wrench, Code, RotateCw, Globe, ArrowRight, Eye } from 'lucide-react'
 import type { AgentChatMessage, AgentSuggestedRequest } from '../../types/api'
 import { AgentResultCard, STATUS_LABELS, getMethodColor, statusColor } from './AgentAnswer'
@@ -18,7 +19,7 @@ type RequestAgentPanelProps = {
   loading: boolean
 }
 
-type SuggestionItem = { label: string; hint: string; icon: ReactNode; prompt: string }
+type SuggestionItem = { label: string; hint: string; icon: ReactNode; prompt: string; run?: () => void }
 
 function getContextualSuggestions(url: string, hasResponse: boolean, responseStatus?: number): SuggestionItem[] {
   if (!url) {
@@ -38,7 +39,7 @@ function getContextualSuggestions(url: string, hasResponse: boolean, responseSta
   if (hasResponse && responseStatus && responseStatus < 400) {
     return [
       { label: 'Explain the response', hint: 'What each field means', icon: <FileText size={14} />, prompt: 'Explain what this response contains.' },
-      { label: 'Generate tests', hint: 'pm.test checks for this response', icon: <Zap size={14} />, prompt: 'Write tests that check this response.' },
+      { label: 'Write tests', hint: 'Checks that pass on this response', icon: <Zap size={14} />, prompt: 'Write tests that check this response.', run: requestWriteTests },
       { label: 'Use this data in code', hint: 'Examples in JavaScript or Python', icon: <Code size={14} />, prompt: 'Show me practical ways to use this response in code.' },
       { label: 'Document the endpoint', hint: 'Parameters and response shape', icon: <FileText size={14} />, prompt: 'Document this endpoint: purpose, parameters and response shape.' },
     ]
@@ -134,7 +135,7 @@ export function RequestAgentPanel({
 
             <div className="agent-suggestions">
               {suggestions.map(item => (
-                <button key={item.label} type="button" className="agent-suggestion" onClick={() => onAsk(item.prompt)} disabled={loading}>
+                <button key={item.label} type="button" className="agent-suggestion" onClick={() => item.run ? item.run() : onAsk(item.prompt)} disabled={loading}>
                   <span className="agent-suggestion-icon">{item.icon}</span>
                   <span className="agent-suggestion-text"><b>{item.label}</b><small>{item.hint}</small></span>
                   <ArrowRight size={13} className="agent-suggestion-arrow" />

@@ -1,7 +1,7 @@
 import { Code2, Plus, Send, Sparkles, X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import RequestEditor from '../../RequestEditor'
-import type { EnvironmentSummary, CollectionSummary, ExecutionResult, RequestDraft, RequestItem } from '../../types/api'
+import type { EnvironmentSummary, CollectionSummary, ExecutionResult, RequestDraft, RequestItem, WriteTestsResult, WrittenTest } from '../../types/api'
 import { UrlSyntaxLayer } from './UrlSyntaxLayer'
 import { ResponsePanel } from './ResponsePanel'
 import { EnvironmentPanel } from './EnvironmentPanel'
@@ -41,6 +41,8 @@ type RequestWorkspaceProps = {
   onClearResponse: () => void
   onSaveExample?: () => void  // only when the request is saved
   onClearConsole: () => void
+  onWriteTests?: () => Promise<WriteTestsResult>
+  onAddTests?: (tests: WrittenTest[]) => void
   onRefresh: () => void
   onSelectHistory?: (id: string) => void
 }
@@ -78,6 +80,8 @@ export function RequestWorkspace({
   onClearResponse,
   onSaveExample,
   onClearConsole,
+  onWriteTests,
+  onAddTests,
   onRefresh,
   onSelectHistory
 }: RequestWorkspaceProps) {
@@ -180,7 +184,7 @@ export function RequestWorkspace({
           collection={collections.find(c => c.id === draft.collection_id) || null}
           onEditCollection={draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
       </div>
-        <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} />
+        <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} onWriteTests={onWriteTests} onAddTests={onAddTests} />
       </section>
       {activeNav === 'Collections' && <div className="workspace-data-list">{requests.map(item => <button key={item.id} onClick={() => onOpenRequest(item)}><b className={`method-${item.method.toLowerCase()}`}>{item.method}</b> {item.name}<small>{item.url}</small></button>)}</div>}
     </>

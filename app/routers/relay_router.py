@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.dependencies import get_current_user
 from app.schemas.user import UserResponse
-from app.services.local_relay import RelayError, deliver
+from app.services import local_relay
 
 router = APIRouter(prefix="/api/v1/relay", tags=["local helper"])
 
@@ -26,6 +26,6 @@ async def answer_relay(relay_id: str, answer: RelayAnswer, current_user: UserRes
     if answer.error is None and answer.status is None:
         raise HTTPException(status_code=422, detail="Send a status or an error.")
     try:
-        deliver(relay_id, current_user.id, answer.model_dump())
-    except RelayError as exc:
+        local_relay.deliver(relay_id, current_user.id, answer.model_dump())
+    except local_relay.RelayError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

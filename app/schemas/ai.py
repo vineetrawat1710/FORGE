@@ -61,6 +61,27 @@ class AIGenerateRequestRequest(BaseModel):
     prompt: str = Field(..., min_length=1)
 
 
+class AIWriteTestsResponse(BaseModel):
+    """The response the tests are written for (what the user sees in the response panel)."""
+    model_config = ConfigDict(extra="ignore")
+
+    status_code: int = Field(ge=100, le=999)
+    reason_phrase: str | None = Field(default=None, max_length=200)
+    headers: dict[str, str] = Field(default_factory=dict)
+    body: str | None = Field(default=None, max_length=2_000_000)
+    duration_ms: float = 0
+    cookies: dict[str, str] = Field(default_factory=dict)
+
+
+class AIWriteTestsRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    method: str = Field(min_length=1, max_length=16)
+    url: str = Field(min_length=1, max_length=8000)
+    response: AIWriteTestsResponse
+    existing_tests: str | None = Field(default=None, max_length=100_000)
+
+
 class AIExplainResponseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

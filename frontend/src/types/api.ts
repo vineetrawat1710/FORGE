@@ -81,6 +81,8 @@ export type ExecutionResult = {
 }
 
 export type TestResult = { name: string; passed: boolean; skipped?: boolean; error?: string | null }
+export type WrittenTest = { name: string; code: string }
+export type WriteTestsResult = { tests: WrittenTest[]; script: string; rejected: { name: string; reason: string }[] }
 
 export type ImportSummary = {
   source_type: string

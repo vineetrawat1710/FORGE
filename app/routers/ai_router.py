@@ -6,7 +6,7 @@ from typing import List
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIConversationCreate, AIConversationResponse
+from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIConversationCreate, AIConversationResponse
 from app.schemas.user import UserResponse
 from app.ai.agent.request_agent import RequestAgent
 from app.ai.agent.workspace_agent import WorkspaceAgent
@@ -138,6 +138,30 @@ def delete_conversation(conversation_id: UUID, current_user: UserResponse = Depe
     if not success:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return
+
+@router.post("/write-tests")
+async def write_tests(payload: AIWriteTestsRequest, current_user: UserResponse = Depends(get_current_user)):
+    """AI writes pm.test checks for this request; only tests that pass on the given response come back."""
+    from app.ai.providers.groq_provider import GroqError, GroqProvider
+    from app.ai.test_writer import write_tests as write
+    from app.core.config import get_settings
+
+    check_rate_limit(str(current_user.id))
+    try:
+        provider = GroqProvider(model=get_settings().ai_chat_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
+    r = payload.response
+    response = {
+        "code": r.status_code, "status": r.reason_phrase or "", "headers": r.headers, "body": r.body or "",
+        "responseTime": round(r.duration_ms), "size": len((r.body or "").encode()), "cookies": r.cookies,
+    }
+    try:
+        return await write(provider, payload.method, payload.url, response, payload.existing_tests)
+    except GroqError as exc:
+        logger.warning("write-tests failed for user %s: %s", current_user.id, exc)
+        raise HTTPException(status_code=503, detail="The AI is busy right now. Try again in a minute.") from exc
+
 
 @router.post("/generate-request")
 def generate_request(payload: AIGenerateRequestRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):

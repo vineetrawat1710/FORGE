@@ -19,7 +19,8 @@ import { useRequestEditorState } from './hooks/useRequestEditorState'
 import { useWorkspaceData } from './hooks/useWorkspaceData'
 import { api } from './api'
 import { executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from './utils/requestSerialization'
-import type { AgentChatMessage, AgentSuggestedRequest, RequestDraft, RequestItem } from './types/api'
+import type { AgentChatMessage, AgentSuggestedRequest, RequestDraft, RequestItem, WrittenTest } from './types/api'
+import { testsToScript } from './components/dashboard/WriteTests'
 import type { BodyType, RequestRow } from './RequestEditor'
 
 export default function DashboardConnected() {
@@ -173,6 +174,28 @@ export default function DashboardConnected() {
     requestEditor.setDraftForTab(tabId, nextDraft)
     if (rerun) askAI('I applied your suggested change. Send the updated request and tell me whether the problem is fixed.', { draftOverride: nextDraft, displayText: 'Applied the fix, re-running' })
   }, [requestEditor, askAI])
+
+  // AI writes tests for the response on screen; the server keeps only tests that pass on it
+  const handleWriteTests = useCallback(() => {
+    const sent = requestEditor.sent
+    const draft = requestEditor.draft
+    if (!sent || sent.status_code == null) return Promise.reject(new Error('Send the request first.'))
+    return api.ai.writeTests({
+      method: draft.method,
+      url: draft.url,
+      response: { status_code: sent.status_code, reason_phrase: sent.reason_phrase || null, headers: sent.headers || {}, body: (sent.body || '').slice(0, 1_900_000), duration_ms: sent.duration_ms || 0, cookies: sent.cookies || {} },
+      existing_tests: draft.editor.test_script || null,
+    })
+  }, [requestEditor.sent, requestEditor.draft])
+
+  const handleAddTests = useCallback((tests: WrittenTest[]) => {
+    const draft = requestEditor.draft
+    const current = (draft.editor.test_script || '').trim()
+    const script = testsToScript(tests)
+    requestEditor.setDraft({ ...draft, editor: { ...draft.editor, test_script: current ? `${current}\n\n${script}` : script } })
+    const sent = requestEditor.sent
+    if (sent) requestEditor.setSent({ ...sent, test_results: [...(sent.test_results || []), ...tests.map(t => ({ name: t.name, passed: true }))] })
+  }, [requestEditor])
 
   const handleSelectHistory = useCallback((id: string) => {
     setActiveHistoryId(id)
@@ -415,6 +438,8 @@ export default function DashboardConnected() {
             requestEditor.setSent({ ...requestEditor.sent, console_logs: [] })
           }
         }}
+        onWriteTests={handleWriteTests}
+        onAddTests={handleAddTests}
         onRefresh={workspace.load}
         onSelectHistory={handleSelectHistory}
       />)}

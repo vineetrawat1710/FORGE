@@ -1,4 +1,4 @@
-import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail } from './types/api'
+import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult } from './types/api'
 import { helperSend, type RelayJob } from './localHelper'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -234,6 +234,7 @@ export const api = {
     workspaceAgent: (value: unknown) => request<AgentResult>('/api/v1/ai/workspace-agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
     chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), 
     generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), 
+    writeTests: (value: unknown) => request<WriteTestsResult>('/api/v1/ai/write-tests', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     explainResponse: (value: unknown) => request('/api/v1/ai/explain-response', { method: 'POST', ...body(value) }), 
     generateCode: (value: unknown) => request('/api/v1/ai/generate-code', { method: 'POST', ...body(value) }), 
     document: (value: unknown) => request('/api/v1/ai/document', { method: 'POST', ...body(value) }), 
