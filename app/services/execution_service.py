@@ -423,14 +423,28 @@ class ExecutionService:
             return headers, params, None
         resolve = lambda text: self._resolve_nested(text, variables, console_logs)  # noqa: E731
         options = auth.options or {}
+
+        def skipped(what: str, written: str) -> tuple[dict[str, str], list[tuple[str, str]], Any]:
+            # e.g. {{token}} from an imported spec that nobody has filled in yet: send without it and say so,
+            # rather than a malformed "Bearer " header that the HTTP library refuses outright
+            if console_logs is not None:
+                hint = f" {written} has no value yet: set it in the collection's Variables or your environment." if "{{" in written else ""
+                console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="WARNING", message=f"{what} is empty, so it was not sent.{hint}"))
+            return headers, params, None
+
         if auth.type == AuthorizationType.BEARER.value:
             if not auth.token:
                 raise RequestExecutionError("Bearer token is required.")
-            headers["Authorization"] = f"Bearer {resolve(auth.token)}"
+            token = resolve(auth.token).strip()
+            if not token:
+                return skipped("The bearer token", auth.token)
+            headers["Authorization"] = f"Bearer {token}"
             return headers, params, None
         if auth.type == AuthorizationType.BASIC.value:
             if not auth.username or not auth.password:
                 raise RequestExecutionError("Basic authentication requires username and password.")
+            if not resolve(auth.username).strip() and not resolve(auth.password).strip():
+                return skipped("Basic auth (username and password)", f"{auth.username} / {auth.password}")
             token = base64.b64encode(f"{resolve(auth.username)}:{resolve(auth.password)}".encode("utf-8")).decode("ascii")
             headers["Authorization"] = f"Basic {token}"
             return headers, params, None
@@ -438,6 +452,8 @@ class ExecutionService:
             if not auth.api_key_name or not auth.api_key_value or not auth.api_key_in:
                 raise RequestExecutionError("API key authentication requires name, value, and location.")
             key, value = resolve(auth.api_key_name), resolve(auth.api_key_value)
+            if not value.strip():
+                return skipped(f"The API key ({key})", auth.api_key_value)
             if auth.api_key_in == "header":
                 headers[key] = value
             else:
