@@ -127,12 +127,12 @@ class ImportExportService:
             self.db.add(collection)
             self.db.flush()
         folder_ids = self._create_folders(user, collection.id, folders)
-        # The sidebar lists newest first: stamp the first request newest so the file's order is kept.
+        # The sidebar and the runner list oldest first (new requests go to the bottom, as in Postman): keep the file's order.
         start = datetime.now(timezone.utc)
         for index, payload in enumerate(requests):
             folder_key = self._pending_folders.pop(id(payload), (None, None))[1]
             request = Request(
-                created_at=start - timedelta(milliseconds=index),
+                created_at=start + timedelta(milliseconds=index),
                 user_id=user.id,
                 collection_id=collection.id,
                 folder_id=folder_ids.get(folder_key) if folder_key else None,
@@ -262,7 +262,7 @@ class ImportExportService:
 
     def export_postman(self, user: User, collection_id: UUID) -> dict:
         collection = self.collection_service.get(user, collection_id)
-        requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).order_by(Request.created_at.desc()).all()
+        requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).order_by(Request.created_at.asc()).all()
         from app.models.folder import Folder
         folders = self.db.query(Folder).filter(Folder.collection_id == collection_id, Folder.user_id == user.id).order_by(Folder.created_at.asc()).all()
         known = {f.id for f in folders}

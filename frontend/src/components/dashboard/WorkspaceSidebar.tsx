@@ -6,6 +6,7 @@ import type { CollectionSummary, ExampleSummary, FolderItem, RequestItem } from 
 import { childFolders, folderHeight, folderPath, MAX_FOLDER_DEPTH, subtreeIds } from '../../utils/folders'
 import { confirmDialog } from './ConfirmDialog'
 import { MoveToModal, type MoveTarget } from './MoveToModal'
+import { WORKSPACE_CHANGED_EVENT } from '../../utils/sampleCollection'
 import { ImportModal } from './ImportModal'
 import { api } from '../../api'
 
@@ -290,6 +291,12 @@ export function WorkspaceSidebar({
     return () => { window.removeEventListener(NEW_COLLECTION_EVENT, onNew); window.removeEventListener(IMPORT_COLLECTION_EVENT, onImport) }
   }, [])
 
+  useEffect(() => {
+    const onChanged = () => onRefresh?.()
+    window.addEventListener(WORKSPACE_CHANGED_EVENT, onChanged)
+    return () => window.removeEventListener(WORKSPACE_CHANGED_EVENT, onChanged)
+  }, [onRefresh])
+
   const openEditModal = (id: string, currentName: string) => {
     setActiveCollectionId(id)
     setModalInputValue(currentName)
@@ -330,10 +337,11 @@ export function WorkspaceSidebar({
   })
   const unfiled = byCollection.get('unfiled') || []
   // a request whose folder is gone (or in another collection) shows at the top of its collection
+  // oldest first, new ones at the bottom (as in Postman): the same order the runner uses
   const requestsIn = (collectionId: string, folderId: string | null) => (byCollection.get(collectionId) || []).filter(r => {
     const own = r.folder_id && folderIds.has(r.folder_id) && folders.find(f => f.id === r.folder_id)?.collection_id === collectionId ? r.folder_id : null
     return own === folderId
-  })
+  }).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
 
   const requestRow = (item: RequestItem, depth: number) => {
     const exampleCount = (examplesByRequest.get(item.id) || []).length

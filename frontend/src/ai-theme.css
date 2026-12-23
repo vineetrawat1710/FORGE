@@ -939,3 +939,17 @@
 .workspace-app .runner-recent-name small{color:var(--text-muted);font-size:11px}
 .workspace-app .runner-recent-stat{white-space:nowrap}
 .workspace-app .runner-recent-when{text-align:right;white-space:nowrap}
+.workspace-app .runner-card .es-sample{margin-left:auto;font-size:10px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.workspace-app .runner-plan-title{color:var(--text)}
+
+/* Runner idle: the run order card fills the height, its footer sits on the bottom edge */
+.workspace-app .runner-results.idle{display:flex;flex-direction:column}
+.workspace-app .runner-results.idle>.empty-split{flex:none}
+.workspace-app .runner-card.fill{flex:1 1 auto;min-height:260px;display:flex;flex-direction:column}
+.workspace-app .runner-card.fill>.runner-plan{flex:1 1 auto;min-height:0;overflow:auto}
+.workspace-app .runner-card-ghost{flex:1 1 auto;min-height:0;opacity:.62;pointer-events:none;user-select:none;overflow:hidden}
+.workspace-app .runner-card.recent{flex:none;max-height:40%;display:flex;flex-direction:column}
+.workspace-app .runner-card.recent>.runner-recent{overflow:auto}
+.workspace-app .runner-card-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-2,var(--bg));color:var(--text-muted);font-size:12px}
+.workspace-app .runner-card-foot .primary-button{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;font-size:12px}
+.workspace-app .runner-card-foot .bad{color:var(--syntax-delete,#B34C3F)}

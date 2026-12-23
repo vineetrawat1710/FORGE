@@ -4,6 +4,7 @@ import { runCollection, type RunEvent, type RunResult, type RunSummary } from '.
 import type { CollectionSummary, EnvironmentSummary, FolderItem, RequestItem } from '../../types/api'
 import { flatFolders, folderPath, requestsInOrder } from '../../utils/folders'
 import { CollectionActions } from './EmptyBits'
+import { addSampleCollection } from '../../utils/sampleCollection'
 
 type Props = {
   collections: CollectionSummary[]
@@ -60,6 +61,18 @@ function ago(iso: string): string {
   if (s < 86400) return `${Math.floor(s / 3600)} h ago`
   const d = Math.floor(s / 86400)
   return d === 1 ? 'yesterday' : d < 7 ? `${d} days ago` : new Date(iso).toLocaleDateString()
+}
+
+function SampleButton() {
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState('')
+  return <>
+    {failed && <span className="bad">{failed}</span>}
+    <button type="button" className="primary-button" disabled={busy}
+      onClick={async () => { setBusy(true); setFailed(''); try { await addSampleCollection() } catch (e) { setFailed(e instanceof Error ? e.message : 'Could not add it.') } finally { setBusy(false) } }}>
+      {busy ? 'Adding…' : 'Try a sample collection'}
+    </button>
+  </>
 }
 
 const statusClass = (r: RunResult) => r.error || (r.status_code ?? 0) >= 400 || r.failed ? 'bad' : 'ok'
@@ -175,6 +188,8 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
   const failedRequests = results.filter(r => r.error || (r.status_code ?? 0) >= 400).length
   const shown = results.map((r, i) => [r, i] as const).filter(([r]) => filter === 'all' || statusClass(r) === 'bad')
   const progress = total ? Math.min(100, Math.round((results.length / total) * 100)) : 0
+  const idle = !results.length && !running && !error && !summary
+  const envLabel = environment === 'none' ? 'No environment' : environment === 'active' ? (environments.find(e => e.is_active) ? `${environments.find(e => e.is_active)!.name} (active environment)` : 'No active environment') : `${environments.find(e => e.id === environment)?.name || 'Chosen'} environment`
 
   return (
     <main className="runner-panel">
@@ -293,7 +308,7 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
           </>}
         </section>
 
-        <section className="runner-results" aria-label="Run results" aria-live="polite">
+        <section className={`runner-results ${idle ? 'idle' : ''}`} aria-label="Run results" aria-live="polite">
           {!results.length && !running && !error && !summary && (
             <div className="empty-split runner-empty-split">
               <div className="es-text">
@@ -312,8 +327,8 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
               </div>
             </div>
           )}
-          {!results.length && !running && !error && !summary && runList.length > 0 && (
-            <div className="runner-card">
+          {idle && runList.length > 0 && (
+            <div className="runner-card fill">
               <div className="runner-card-head">
                 <strong>Run order</strong>
                 <span>{runList.length} request{runList.length === 1 ? '' : 's'}{effectiveIterations > 1 ? ` × ${effectiveIterations} iterations` : ''}</span>
@@ -336,10 +351,38 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
                   </li>
                 })}
               </ol>
+              <div className="runner-card-foot">
+                <span>{envLabel}</span>
+                <span>{data ? `${data.rows.length} rows from ${data.name}` : `${iterations} iteration${iterations === 1 ? '' : 's'}`}</span>
+                <span>{delay ? `${delay} ms delay` : 'no delay'}</span>
+                <span>{stopOnFailure ? 'stops at the first failure' : 'keeps going after a failure'}</span>
+                <button type="button" className="primary-button" onClick={() => void start()}><Play size={13} /> Run {runList.length} request{runList.length === 1 ? '' : 's'}{effectiveIterations > 1 ? ` × ${effectiveIterations}` : ''}</button>
+              </div>
             </div>
           )}
-          {!results.length && !running && !error && !summary && recent.some(r => collections.some(c => c.id === r.collectionId)) && (
-            <div className="runner-card">
+          {idle && !collections.length && (
+            <div className="runner-card fill">
+              <div className="runner-card-ghost" aria-hidden="true">
+              <div className="runner-card-head"><strong>Run order</strong><span>4 requests</span><span>6 tests</span><span className="es-sample">Sample</span></div>
+              <ol className="runner-plan">
+                {[['GET', 'List users', 'Users', '/users', 3], ['GET', 'Get user', 'Users', '/users/1', 3], ['POST', 'Create post', 'Posts', '/posts', 1], ['GET', 'Get todo', '', '/todos/1', 1]].map(([m, n, f, u, t], i) => (
+                  <li key={String(n)}>
+                    <span className="runner-plan-n">{i + 1}</span>
+                    <b className={`method-${String(m).toLowerCase()}`}>{m}</b>
+                    <span className="runner-plan-name"><span className="runner-plan-title">{n}</span><small>{f ? `${f} · ` : ''}{'{{base_url}}'}{u}</small></span>
+                    <span className="runner-plan-tests">{t} test{t === 1 ? '' : 's'}</span>
+                  </li>
+                ))}
+              </ol>
+              </div>
+              <div className="runner-card-foot">
+                <span>Want to see it work first? Add a small sample collection (a free test API, with folders and tests) and run it.</span>
+                <SampleButton />
+              </div>
+            </div>
+          )}
+          {idle && recent.some(r => collections.some(c => c.id === r.collectionId)) && (
+            <div className="runner-card recent">
               <div className="runner-card-head"><strong>Recent runs</strong><span>in this browser</span></div>
               <ul className="runner-recent">
                 {recent.filter(r => collections.some(c => c.id === r.collectionId)).map(r => {
