@@ -39,6 +39,10 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
   const [error, setError] = useState('')
   const [isCreating, setIsCreating] = useState(false)
   const [createName, setCreateName] = useState('')
+  // starter variables for a new environment: names filled in, values left to you
+  const STARTER_VARS = () => [{ key: 'base_url', value: '', secret: false }, { key: 'token', value: '', secret: true }]
+  const [createVars, setCreateVars] = useState<{ key: string; value: string; secret: boolean }[]>(STARTER_VARS)
+  const startCreating = () => { setIsCreating(true); setIsRenaming(false); setCreateName(''); setCreateVars(STARTER_VARS()); setError('') }
   const [isRenaming, setIsRenaming] = useState(false)
   const [renameValue, setRenameValue] = useState('')
   const [activeTab, setActiveTab] = useState<'overview' | 'variables'>('overview')
@@ -166,7 +170,9 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
     setLoading(true)
     setError('')
     try {
-      const created = await api.environments.create({ name: createName.trim() }) as EnvironmentSummary
+      const variables: Record<string, { value: string; enabled: boolean; secret: boolean }> = {}
+      for (const v of createVars) if (v.key.trim()) variables[v.key.trim()] = { value: v.value, enabled: true, secret: v.secret }
+      const created = await api.environments.create({ name: createName.trim(), variables }) as EnvironmentSummary
       await onRefresh()
       setSelectedId(created.id)
       setIsCreating(false)
@@ -244,7 +250,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
           </div>
           <button 
             className="primary-button" 
-            onClick={() => { setIsCreating(true); setSelectedId(null); setCreateName(''); }}
+            onClick={startCreating}
             style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
           >
             <Plus size={16} /> New environment
@@ -295,22 +301,11 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
 
             <div style={{ flex: 1, overflowY: 'auto' }}>
               {isCreating && (
-                <div style={{ padding: '16px', borderBottom: '1px solid var(--border)' }}>
-                  <input
-                    autoFocus
-                    type="text"
-                    value={createName}
-                    onChange={e => setCreateName(e.target.value)}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') handleCreate()
-                      if (e.key === 'Escape') setIsCreating(false)
-                    }}
-                    placeholder="Environment name"
-                    style={{ width: '100%', border: '1px solid var(--border)', borderRadius: '4px', padding: '6px 10px', fontSize: '13px', marginBottom: '8px' }}
-                  />
-                  <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
-                    <button style={{ padding: '4px 10px', fontSize: '12px', background: 'transparent', border: '1px solid var(--border)', borderRadius: '4px', cursor: 'pointer' }} onClick={() => setIsCreating(false)}>Cancel</button>
-                    <button style={{ padding: '4px 10px', fontSize: '12px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '4px', cursor: 'pointer' }} onClick={handleCreate} disabled={loading || !createName.trim()}>Save</button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '14px 16px', borderBottom: '1px solid var(--border)', background: 'var(--surface-2)', boxShadow: 'inset 3px 0 0 var(--accent-solid)' }}>
+                  <div style={{ width: '8px', height: '8px', borderRadius: '50%', background: getEnvColor(createName || 'new') }} />
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--bright)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{createName.trim() || 'New environment'}</div>
+                    <div style={{ fontSize: '12px', color: 'var(--muted)' }}>Not saved yet</div>
                   </div>
                 </div>
               )}
@@ -369,7 +364,71 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
               </div>
             )}
             
-            {selectedEnv ? (
+            {isCreating ? (
+              <div style={{ padding: '32px', flex: 1, overflowY: 'auto' }}>
+                <h2 style={{ fontSize: '20px', fontWeight: 700, margin: '0 0 6px 0', color: 'var(--bright)' }}>New environment</h2>
+                <p style={{ margin: '0 0 24px 0', color: 'var(--muted)', fontSize: '13px' }}>Give it a name and the values your requests need. You can change everything later.</p>
+
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: 'var(--bright)', marginBottom: '6px' }} htmlFor="new-env-name">Name</label>
+                <input
+                  id="new-env-name"
+                  autoFocus
+                  type="text"
+                  value={createName}
+                  maxLength={100}
+                  onChange={e => setCreateName(e.target.value)}
+                  onKeyDown={e => { if (e.key === 'Enter') void handleCreate(); if (e.key === 'Escape') setIsCreating(false) }}
+                  placeholder="e.g. Staging"
+                  style={{ width: '100%', maxWidth: '420px', border: '1px solid var(--border)', borderRadius: '6px', padding: '8px 10px', fontSize: '13px', background: 'var(--bg)', color: 'var(--text)', boxSizing: 'border-box' }}
+                />
+                <div style={{ display: 'flex', alignItems: 'center', gap: '6px', margin: '8px 0 28px 0', fontSize: '12px', color: 'var(--muted)' }}>
+                  <span>Quick pick:</span>
+                  {['Local', 'Staging', 'Production'].filter(n => !environments.some(e => e.name.toLowerCase() === n.toLowerCase())).map(n => (
+                    <button key={n} type="button" onClick={() => setCreateName(n)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '3px 10px', fontSize: '12px', borderRadius: '999px', cursor: 'pointer', border: '1px solid ' + (createName === n ? 'var(--accent-solid)' : 'var(--border)'), background: createName === n ? 'var(--surface-2)' : 'transparent', color: 'var(--text)' }}>
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: getEnvColor(n) }} />{n}
+                    </button>
+                  ))}
+                </div>
+
+                <h3 style={{ fontSize: '14px', fontWeight: 600, color: 'var(--bright)', margin: '0 0 4px 0' }}>Variables</h3>
+                <p style={{ margin: '0 0 12px 0', color: 'var(--muted)', fontSize: '12px' }}>Use them as <code>{'{{base_url}}'}</code> in any request. Rows without a name are skipped; a value can be filled in later.</p>
+                <div style={{ border: '1px solid var(--border)', borderRadius: '6px', overflow: 'hidden' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '12px', textAlign: 'left' }}>
+                    <thead style={{ background: 'var(--surface-2)', color: 'var(--muted)', fontWeight: 600 }}>
+                      <tr>
+                        <th style={{ padding: '8px 12px', width: '180px' }}>Variable</th>
+                        <th style={{ padding: '8px 12px' }}>Value</th>
+                        <th style={{ padding: '8px 12px', width: '80px' }}>Secret</th>
+                        <th style={{ padding: '8px 12px', width: '40px' }}></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {createVars.map((v, i) => (
+                        <tr key={i}>
+                          <td style={{ padding: '6px 12px', borderTop: '1px solid var(--border)' }}><input aria-label="Variable name" value={v.key} placeholder="name" spellCheck={false} onChange={e => setCreateVars(rows => rows.map((r, j) => j === i ? { ...r, key: e.target.value.replace(/[^A-Za-z0-9_.-]/g, '') } : r))} style={{ width: '100%', border: 0, background: 'transparent', fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)', fontSize: '12px', outline: 'none', color: 'var(--bright)', padding: '4px 0' }} /></td>
+                          <td style={{ padding: '6px 12px', borderTop: '1px solid var(--border)' }}><input aria-label={`Value of ${v.key || 'variable'}`} type={v.secret ? 'password' : 'text'} value={v.value} placeholder={v.key === 'base_url' ? 'https://api.example.com' : v.key === 'token' ? 'paste a token' : 'value'} spellCheck={false} autoComplete="off" onChange={e => setCreateVars(rows => rows.map((r, j) => j === i ? { ...r, value: e.target.value } : r))} style={{ width: '100%', border: 0, background: 'transparent', fontFamily: 'var(--font-mono, ui-monospace, SFMono-Regular, monospace)', fontSize: '12px', outline: 'none', color: 'var(--bright)', padding: '4px 0' }} /></td>
+                          <td style={{ padding: '6px 12px', borderTop: '1px solid var(--border)' }}><input type="checkbox" aria-label="Mask this value" checked={v.secret} onChange={e => setCreateVars(rows => rows.map((r, j) => j === i ? { ...r, secret: e.target.checked } : r))} /></td>
+                          <td style={{ padding: '6px 12px', borderTop: '1px solid var(--border)' }}><button type="button" aria-label="Remove row" onClick={() => setCreateVars(rows => rows.filter((_, j) => j !== i))} style={{ border: 0, background: 'transparent', color: 'var(--muted)', cursor: 'pointer', display: 'flex' }}><Trash2 size={13} /></button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <button type="button" onClick={() => setCreateVars(rows => [...rows, { key: '', value: '', secret: false }])}
+                  style={{ marginTop: '12px', padding: '8px 12px', fontSize: '12px', fontWeight: 600, color: 'var(--accent)', background: 'transparent', border: '1px dashed #cdd9cf', borderRadius: '4px', cursor: 'pointer', width: '100%' }}>
+                  + Add variable
+                </button>
+
+                <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border)' }}>
+                  <button type="button" className="outline-button" onClick={() => setIsCreating(false)} style={{ padding: '7px 14px', fontSize: '13px' }}>Cancel</button>
+                  <button type="button" className="primary-button" onClick={() => void handleCreate()} disabled={loading || !createName.trim()}
+                    style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '7px 14px', background: 'var(--accent-solid)', color: '#fff', border: 0, borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: createName.trim() ? 'pointer' : 'not-allowed', opacity: createName.trim() ? 1 : 0.6 }}>
+                    <Check size={14} /> {loading ? 'Creating…' : 'Create environment'}
+                  </button>
+                </div>
+              </div>
+            ) : selectedEnv ? (
               <div style={{ padding: '32px', flex: 1, overflowY: 'auto' }}>
                 <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: '16px' }}>
                   
