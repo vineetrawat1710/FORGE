@@ -998,7 +998,7 @@
 .workspace-app .ws-targets label svg{color:var(--text-muted)}
 .workspace-app .ws-targets label.disabled{opacity:.55;cursor:not-allowed}
 .workspace-app .ws-roles input,.workspace-app .ws-targets input{accent-color:var(--accent);margin:0}
-.workspace-app .ws-made p{display:flex;align-items:flex-start;gap:6px;margin:0;font-size:13px;color:var(--text)}
+.workspace-app .ws-made p{display:block;margin:0;font-size:13px;color:var(--text)}
 .workspace-app .ws-made p svg{flex:none;margin-top:3px;color:var(--accent)}
 .workspace-app .ws-made .ws-note{display:block;margin-top:10px}
 .workspace-app .ws-link{display:flex;align-items:center;gap:8px;margin-top:10px;padding:4px 4px 4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)}
