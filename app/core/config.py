@@ -41,6 +41,11 @@ class Settings(BaseSettings):
     groq_api_key: str | None = Field(default=None)
     # shared secret for POST /internal/monitors/tick (sent by Supabase pg_cron); unset = monitors only run on "Run now"
     monitor_tick_secret: str | None = Field(default=None)
+    # email (Brevo): off until both are set
+    brevo_api_key: str | None = Field(default=None)
+    email_from: str | None = Field(default=None)
+    email_from_name: str = Field(default="Forge")
+    public_url: str = Field(default="https://forge-t5ce.onrender.com")
     # Forge's own OAuth apps ("Sign in with GitHub / Google" with nothing to set up). Unset = not offered.
     oauth_github_client_id: str | None = Field(default=None)
     oauth_github_client_secret: str | None = Field(default=None)
@@ -164,7 +169,7 @@ class Settings(BaseSettings):
             problems.append("DATABASE_URL is SQLite: use PostgreSQL in production.")
         return problems
 
-    @field_validator("groq_api_key", "monitor_tick_secret", "groq_base_url", "oauth_github_client_id", "oauth_github_client_secret",
+    @field_validator("groq_api_key", "monitor_tick_secret", "brevo_api_key", "email_from", "groq_base_url", "oauth_github_client_id", "oauth_github_client_secret",
                      "oauth_google_client_id", "oauth_google_client_secret", mode="before")
     @classmethod
     def trim_optional_config(cls, value):

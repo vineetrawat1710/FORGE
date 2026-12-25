@@ -68,6 +68,7 @@ class InviteOut(BaseModel):
 class InviteCreated(InviteOut):
     """Only when an invite is made: the link's token (it is stored hashed, so it can't be shown again)."""
     token: str
+    emailed: bool = False
 
 
 class WorkspaceDetail(WorkspaceSummary):

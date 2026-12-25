@@ -330,7 +330,7 @@ export const api = {
     leave: (id: string) => request(`/api/v1/workspaces/${id}/leave`, { method: 'POST' }),
     setRole: (id: string, userId: string, role: WorkspaceRole) => request<WorkspaceMember>(`/api/v1/workspaces/${id}/members/${userId}`, { method: 'PATCH', ...body({ role }) }),
     removeMember: (id: string, userId: string) => request(`/api/v1/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
-    invite: (id: string, email: string, role: WorkspaceRole) => request<WorkspaceInvite & { token: string }>(`/api/v1/workspaces/${id}/invites`, { method: 'POST', ...body({ email, role }) }),
+    invite: (id: string, email: string, role: WorkspaceRole) => request<WorkspaceInvite & { token: string; emailed?: boolean }>(`/api/v1/workspaces/${id}/invites`, { method: 'POST', ...body({ email, role }) }),
     revokeInvite: (id: string, inviteId: string) => request(`/api/v1/workspaces/${id}/invites/${inviteId}`, { method: 'DELETE' }),
     activity: (id: string, limit = 100) => request<WorkspaceActivity[]>(`/api/v1/workspaces/${id}/activity?limit=${limit}`),
     myInvites: () => request<MyInvite[]>('/api/v1/workspaces/invites/mine'),

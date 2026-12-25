@@ -161,7 +161,7 @@ export function InviteDialog({ workspace, onClose, onInvited }: { workspace: Wor
   const [role, setRole] = useState<WorkspaceRole>('editor')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [made, setMade] = useState<{ email: string; link: string } | null>(null)
+  const [made, setMade] = useState<{ email: string; link: string; emailed: boolean } | null>(null)
   const [copied, setCopied] = useState(false)
   const submit = async () => {
     if (!email.trim()) { setError('Enter their email.'); return }
@@ -169,7 +169,7 @@ export function InviteDialog({ workspace, onClose, onInvited }: { workspace: Wor
     try {
       const invite = await api.workspaces.invite(workspace.id, email.trim(), role)
       const link = inviteLink(invite.token)
-      setMade({ email: invite.email, link })
+      setMade({ email: invite.email, link, emailed: !!invite.emailed })
       void navigator.clipboard?.writeText(link).then(() => setCopied(true), () => setCopied(false))
       onInvited?.()
     } catch (e) { setError(e instanceof Error ? e.message : 'Could not create the invite.') }
@@ -181,7 +181,9 @@ export function InviteDialog({ workspace, onClose, onInvited }: { workspace: Wor
       ? <><span /><div><button className="outline-button" onClick={again}>Invite someone else</button><button className="primary-button" onClick={onClose}>Done</button></div></>
       : <>{error ? <span className="ws-error" role="alert">{error}</span> : <span />}<div><button className="outline-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy} onClick={() => void submit()}>{busy ? 'Creating link…' : 'Create invite link'}</button></div></>}>
     {made ? <div className="ws-made">
-      <p><Check size={14} /> Invite ready for <b>{made.email}</b>. {copied ? 'The link is copied:' : 'Copy the link and'} send it to them in chat or email.</p>
+      {made.emailed
+        ? <p><Check size={14} /> Invite emailed to <b>{made.email}</b>. You can also share the link yourself:</p>
+        : <p><Check size={14} /> Invite ready for <b>{made.email}</b>. {copied ? 'The link is copied:' : 'Copy the link and'} send it to them in chat or email.</p>}
       <div className="ws-link"><Link2 size={14} /><input readOnly value={made.link} onFocus={e => e.currentTarget.select()} aria-label="Invite link" />
         <button className="outline-button" onClick={() => void navigator.clipboard?.writeText(made.link).then(() => setCopied(true))}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button></div>
       <p className="ws-note">It works for 7 days, only for someone signed in as {made.email}. If they already have an account, they also see the invite when they open Forge.</p>

@@ -264,12 +264,26 @@ class MonitorService:
         for uid in members[:50]:
             self.db.add(Notification(user_id=uid, workspace_id=m.workspace_id, kind=kind, title=title[:200], body=(body or "")[:500] or None, link=link))
         self.db.commit()
+        if kind in ("monitor_failed", "monitor_recovered"):  # email only when it breaks or comes back, never "all passed"
+            await self._email(m, title, body, members, run)
         if m.webhook_url:
             ws = self.db.get(Workspace, m.workspace_id)
             text = f"{'✅' if status == 'pass' else '❌'} Forge monitor *{m.name}* ({cname}{' · ' + ws.name if ws and not ws.is_personal else ''}): {title.split(': ', 1)[-1]}"
             if body:
                 text += f"\n{body}"
             await send_webhook(m.webhook_url, text, {"monitor": m.name, "collection": cname, "status": status, "run_id": str(run.id) if run else None})
+
+    async def _email(self, m: Monitor, title: str, body: str | None, member_ids: list, run: CollectionRun | None) -> None:
+        from app.core.config import get_settings
+        from app.models.user import User
+        from app.services import email_service
+        if not email_service.enabled():
+            return
+        ws = self.db.get(Workspace, m.workspace_id)
+        link = get_settings().public_url.rstrip("/") + "/"
+        for person in self.db.query(User).filter(User.id.in_(member_ids[:20])).all():
+            if person.email:
+                await email_service.send_alert(person.email, title, body, None if ws is None or ws.is_personal else ws.name, link)
 
     async def tick(self) -> dict[str, Any]:
         due = self.db.execute(select(Monitor).where(Monitor.active.is_(True), Monitor.next_run_at <= _now())

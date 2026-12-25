@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import Request, APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -94,8 +94,16 @@ def remove_member(workspace_id: UUID, user_id: UUID, current_user: User = Depend
 
 
 @router.post("/{workspace_id}/invites", response_model=InviteCreated, status_code=status.HTTP_201_CREATED)
-def create_invite(workspace_id: UUID, payload: InviteCreate, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    return WorkspaceService(db).invite(current_user, workspace_id, payload)
+async def create_invite(workspace_id: UUID, payload: InviteCreate, request: Request, current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Makes the invite link and, when email is set up, sends it to the person too."""
+    created = WorkspaceService(db).invite(current_user, workspace_id, payload)
+    from app.models.workspace import Workspace
+    from app.services import email_service
+    if email_service.enabled():
+        ws = db.get(Workspace, workspace_id)
+        link = str(request.base_url).rstrip("/") + f"/?invite={created.token}"
+        created.emailed = await email_service.send_invite(created.email, getattr(current_user, "username", None) or "A teammate", ws.name if ws else "a workspace", created.role, link)
+    return created
 
 
 @router.delete("/{workspace_id}/invites/{invite_id}", status_code=status.HTTP_204_NO_CONTENT)
