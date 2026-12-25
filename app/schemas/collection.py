@@ -134,6 +134,8 @@ class CollectionResponse(BaseModel):
 
     id: UUID
     user_id: UUID
+    workspace_id: UUID | None = None
+    updated_by: UUID | None = None
     name: str
     description: str | None
     is_favorite: bool

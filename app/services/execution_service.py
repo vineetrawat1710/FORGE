@@ -153,16 +153,18 @@ class ExecutionService:
             raise RequestNotFoundError("Request not found.")
         return request
 
-    def _verify_owner(self, request: Request, user_id: UUID) -> None:
-        if request.user_id != user_id:
-            raise EnvironmentAccessDeniedError("You do not own this request.")
+    def _verify_owner(self, request: Request, user) -> None:
+        """Any member of the request's workspace may send it (viewers too)."""
+        from app.services import workspace_access as access
+        access.check_read(self.db, access.as_user(user), request, RequestNotFoundError("Request not found."))
 
     def _collection_for(self, request: Request, user: User) -> "Collection | None":
         if not request.collection_id:
             return None
+        from app.services import workspace_access as access
         collection = self.db.get(Collection, request.collection_id)
-        if collection is None or collection.user_id != user.id:
-            return None  # someone else's (or deleted) collection lends nothing
+        if not access.can_read(self.db, user, collection):
+            return None  # a collection outside your workspaces (or deleted) lends nothing
         return collection
 
     def _get_active_environment(self, user_id: UUID) -> Environment | None:
@@ -257,8 +259,11 @@ class ExecutionService:
 
         merged: dict[str, dict[str, Any]] = {k: dict(v) for k, v in (variables or {}).items()}
         if result.env_set or result.env_unset:
+            from app.services import workspace_access as access
             if active_env is None:
                 console_logs.append(ConsoleLog(timestamp=now(), level="WARNING", message=f"{label}: pm.environment changes apply to this run only (no active environment)."))
+            elif owner is not None and not access.can_edit(self.db, owner, active_env):
+                console_logs.append(ConsoleLog(timestamp=now(), level="WARNING", message=f"{label}: pm.environment changes apply to this run only (viewers can't change the shared environment \"{active_env.name}\")."))
             else:
                 stored = {k: dict(v) for k, v in (active_env.variables or {}).items()}
                 for key, value in result.env_set.items():
@@ -278,7 +283,13 @@ class ExecutionService:
                 merged.pop(key, None)
         # pm.collectionVariables / pm.globals: saved, and used from here on unless a higher scope has the name
         shadowing = set(_enabled_values([{"key": k, **v} for k, v in (active_env.variables or {}).items()]) if active_env else []) | set(result.variables)
-        if (result.collection_set or result.collection_unset) and collection is not None:
+        from app.services import workspace_access as access
+        if (result.collection_set or result.collection_unset) and collection is not None and owner is not None and not access.can_edit(self.db, owner, collection):
+            console_logs.append(ConsoleLog(timestamp=now(), level="WARNING", message=f"{label}: pm.collectionVariables changes apply to this run only (viewers can't change the shared collection)."))
+            for key, value in result.collection_set.items():
+                if key not in shadowing:
+                    merged[key] = {"value": value, "enabled": True}
+        elif (result.collection_set or result.collection_unset) and collection is not None:
             collection.variables = _upsert_rows(collection.variables, result.collection_set, result.collection_unset)
             self.db.add(collection)
             self.db.commit()
@@ -658,15 +669,16 @@ class ExecutionService:
 
     async def execute(self, user: User, request_id: UUID) -> ExecutionResponse:
         request = self._load_request(request_id)
-        self._verify_owner(request, user.id)
+        self._verify_owner(request, user)
         return await self._execute_request_obj(user, request)
 
     def _own_folder(self, user: User, collection_id, folder_id):
         if folder_id is None or collection_id is None:
             return None
         from app.models.folder import Folder
+        from app.services import workspace_access as access
         folder = self.db.get(Folder, folder_id)
-        return folder.id if folder is not None and folder.user_id == user.id and folder.collection_id == collection_id else None
+        return folder.id if folder is not None and access.can_read(self.db, user, folder) and folder.collection_id == collection_id else None
 
     def build_transient_request(self, user: User, draft: RequestDraft) -> Request:
         """In-memory Request (never added to the session) built from editor state. If the draft
@@ -674,7 +686,7 @@ class ExecutionService:
         request_id = None
         if draft.request_id is not None:
             saved = self._load_request(draft.request_id)
-            self._verify_owner(saved, user.id)
+            self._verify_owner(saved, user)
             request_id = saved.id
         request = Request(
             id=request_id,
@@ -705,13 +717,14 @@ class ExecutionService:
         if run is not None and run.use_environment:
             active_env = run.environment
         else:
-            active_env = self._get_active_environment(user.id)
+            active_env = self._get_active_environment(user)
         variables = active_env.variables if active_env else None
         collection = self._collection_for(request, user)
         from app.services.folder_service import chained_script, folder_chain, inherited_auth
         folder_id = getattr(request, "folder_id", None)
         chain = folder_chain(self.db, folder_id) if collection is not None and folder_id is not None else []
-        chain = [f for f in chain if f.user_id == user.id and f.collection_id == collection.id] if chain else []
+        from app.services import workspace_access as access
+        chain = [f for f in chain if access.can_read(self.db, user, f) and f.collection_id == collection.id] if chain else []
         parent_auth, parent_label, auth_holder = inherited_auth(chain, collection)
         pre_script = chained_script(chain, request.pre_request_script, "prerequest", collection)
         test_script = chained_script(chain, request.test_script, "test", collection)
@@ -1009,7 +1022,7 @@ class ExecutionService:
         offset: int = 0,
     ) -> tuple[list[RequestExecutionHistory], int]:
         request = self._load_request(request_id)
-        self._verify_owner(request, user.id)
+        self._verify_owner(request, user)
         return self.repository.list_history(
             request_id,
             search=search,

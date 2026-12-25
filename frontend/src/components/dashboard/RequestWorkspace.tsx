@@ -19,6 +19,8 @@ type RequestWorkspaceProps = {
   onSelectTab: (tabId: string) => void
   onCloseTab: (tabId: string) => void
   draft: RequestDraft
+  /** "Created by … · edited by …" in team workspaces */
+  byline?: string | null
   requests: RequestItem[]
   collections: CollectionSummary[]
   folders?: FolderItem[]
@@ -64,6 +66,7 @@ export function RequestWorkspace({
   onSelectTab,
   onCloseTab,
   draft,
+  byline,
   requests,
   collections,
   environments,
@@ -204,6 +207,7 @@ export function RequestWorkspace({
         <input value={draft.url} onChange={event => setUrl(event.target.value)} aria-label="Request URL" placeholder="https://api.example.com/users" className={draft.url ? 'url-syntax-input' : ''}/>
         <button className="save-button" onClick={onSave} disabled={working}>{working ? 'Saving...' : dirty ? 'Save *' : 'Saved'}</button>
       </div>
+      {byline && <div className="ws-byline" title={byline}>{byline}</div>}
       <div className="section-tabs">{tabs.map(tab => <button key={tab} className={`section-tab ${tab === 'Settings' ? 'settings-tab' : ''} ${activeTab === tab ? 'active' : ''}`} onClick={() => onActiveTabChange(tab)}>{tab}</button>)}</div>
       {error && <div className="auth-error" role="alert">{error}</div>}
       <div className="editor-host">

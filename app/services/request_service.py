@@ -20,6 +20,7 @@ from app.schemas.request import (
     RequestUpdate,
 )
 from app.services.environment_service import EnvironmentService
+from app.services import workspace_access as access
 
 
 class RequestService:
@@ -28,18 +29,24 @@ class RequestService:
         self.repository = RequestRepository(db)
         self.environment_service = EnvironmentService(db)
 
-    def _ensure_request_owner(self, request: Request, user_id: UUID) -> None:
-        if request.user_id != user_id:
-            raise EnvironmentAccessDeniedError("You do not own this request.")
+    def _ensure_request_owner(self, request: Request, user, edit: bool = True) -> None:
+        """Members of the request's workspace may open it; admins and editors may change it."""
+        not_found = RequestNotFoundError("Request not found.")
+        (access.check_edit if edit else access.check_read)(self.db, user, request, not_found)
 
-    def _ensure_environment_owner(self, environment_id: UUID | None, user_id: UUID) -> None:
+    def _ensure_environment_owner(self, environment_id: UUID | None, user) -> None:
         if environment_id is None:
             return
-        environment = self.db.get(Environment, environment_id)
-        if environment is None:
-            raise EnvironmentNotFoundError("Environment not found.")
-        if environment.user_id != user_id:
-            raise EnvironmentAccessDeniedError("You do not own this environment.")
+        access.check_read(self.db, user, self.db.get(Environment, environment_id), EnvironmentNotFoundError("Environment not found."))
+
+    def _workspace_for(self, user, collection_id: UUID | None) -> UUID:
+        """Where a request lives: its collection's workspace (you must be able to edit it), else the current one."""
+        if collection_id is None:
+            return access.check_can_create(self.db, user)
+        from app.core.exceptions import CollectionNotFoundError
+        from app.models.collection import Collection
+        collection = access.check_edit(self.db, user, self.db.get(Collection, collection_id), CollectionNotFoundError("Collection not found."))
+        return collection.workspace_id or access.current_workspace_id(self.db, user)
 
     def _build_headers(self, headers: list[RequestHeaderBase]) -> list[RequestHeader]:
         return [RequestHeader(key=item.key, value=item.value, description=item.description, enabled=item.enabled) for item in headers]
@@ -96,6 +103,8 @@ class RequestService:
         return RequestResponse(
             id=request.id,
             user_id=request.user_id,
+            workspace_id=request.workspace_id,
+            updated_by=request.updated_by,
             collection_id=request.collection_id,
             folder_id=request.folder_id,
             position=request.position,
@@ -120,11 +129,14 @@ class RequestService:
         )
 
     def create(self, user: User, payload: RequestCreate) -> RequestResponse:
-        self._ensure_environment_owner(payload.environment_id, user.id)
+        self._ensure_environment_owner(payload.environment_id, user)
+        workspace_id = self._workspace_for(user, payload.collection_id)
         from app.services.folder_service import FolderService
         FolderService(self.db).check_target(user, payload.collection_id, payload.folder_id)
         request = Request(
             user_id=user.id,
+            workspace_id=workspace_id,
+            updated_by=user.id,
             collection_id=payload.collection_id,
             folder_id=payload.folder_id,
             environment_id=payload.environment_id,
@@ -145,27 +157,28 @@ class RequestService:
         self.repository.add_headers(created.id, self._build_headers(payload.headers))
         self.repository.add_query_parameters(created.id, self._build_query_parameters(payload.query_parameters))
         self.repository.set_authorization(created.id, self._build_authorization(payload.authorization))
+        access.log(self.db, user, workspace_id, "created", "request", payload.name, created.id)
         return self._to_response(self.repository.get_by_id(created.id) or created)
 
     def list(self, user: User) -> list[RequestResponse]:
-        return [self._to_response(item) for item in self.repository.list_by_user(user.id)]
+        return [self._to_response(item) for item in self.repository.list_by_user(user)]
 
     def get(self, user: User, request_id: UUID) -> RequestResponse:
         request = self.repository.get_by_id(request_id)
         if request is None:
             raise RequestNotFoundError("Request not found.")
-        self._ensure_request_owner(request, user.id)
+        self._ensure_request_owner(request, user, edit=False)
         return self._to_response(request)
 
     def update(self, user: User, request_id: UUID, payload: RequestUpdate) -> RequestResponse:
         request = self.repository.get_by_id(request_id)
         if request is None:
             raise RequestNotFoundError("Request not found.")
-        self._ensure_request_owner(request, user.id)
+        self._ensure_request_owner(request, user)
 
         data = payload.model_dump(exclude_unset=True, exclude={"headers", "query_parameters", "authorization"})
         if "environment_id" in data:
-            self._ensure_environment_owner(data["environment_id"], user.id)
+            self._ensure_environment_owner(data["environment_id"], user)
         if "method" in data:
             data["method"] = data["method"].value
         if "url" in data and data["url"] is not None:
@@ -182,8 +195,11 @@ class RequestService:
                 if current is None or current.collection_id != collection_id:
                     data["folder_id"] = folder_id = None
             FolderService(self.db).check_target(user, collection_id, folder_id)
+            if collection_id != request.collection_id:
+                data["workspace_id"] = self._workspace_for(user, collection_id) if collection_id else request.workspace_id
         for key, value in data.items():
             setattr(request, key, value)
+        access.touched(user, request)
         if payload.headers is not None:
             self.repository.replace_headers(request.id, self._build_headers(payload.headers))
         if payload.query_parameters is not None:
@@ -191,20 +207,23 @@ class RequestService:
         if payload.authorization is not None:
             self.repository.replace_authorization(request.id, self._build_authorization(payload.authorization))
         self.db.commit()
+        access.log(self.db, user, request.workspace_id, "updated", "request", request.name, request.id)
         return self._to_response(self.repository.get_by_id(request.id) or request)
 
     def delete(self, user: User, request_id: UUID) -> None:
         request = self.repository.get_by_id(request_id)
         if request is None:
             raise RequestNotFoundError("Request not found.")
-        self._ensure_request_owner(request, user.id)
+        self._ensure_request_owner(request, user)
+        ws, name, rid = request.workspace_id, request.name, request.id
         self.repository.delete(request)
+        access.log(self.db, user, ws, "deleted", "request", name, rid)
 
     def duplicate(self, user: User, request_id: UUID, overrides: RequestUpdate | None = None) -> RequestResponse:
         request = self.repository.get_by_id(request_id)
         if request is None:
             raise RequestNotFoundError("Request not found.")
-        self._ensure_request_owner(request, user.id)
+        self._ensure_request_owner(request, user, edit=False)
 
         # Base properties from original
         new_data = {
@@ -229,7 +248,7 @@ class RequestService:
         if overrides:
             override_data = overrides.model_dump(exclude_unset=True, exclude={"headers", "query_parameters", "authorization"})
             if "environment_id" in override_data:
-                self._ensure_environment_owner(override_data["environment_id"], user.id)
+                self._ensure_environment_owner(override_data["environment_id"], user)
             if "method" in override_data:
                 override_data["method"] = override_data["method"].value
             if "url" in override_data and override_data["url"] is not None:
@@ -244,7 +263,7 @@ class RequestService:
         if not base_name.endswith(" Copy") and " Copy " not in base_name:
             base_name = f"{base_name} Copy"
         
-        siblings = self.repository.list_by_user(user.id)
+        siblings = self.repository.list_by_user(user)
         if new_data["collection_id"]:
             siblings = [s for s in siblings if s.collection_id == new_data["collection_id"]]
         else:
@@ -265,7 +284,7 @@ class RequestService:
             FolderService(self.db).check_target(user, new_data.get("collection_id"), new_data["folder_id"])
 
         # Create new Request
-        new_request = Request(user_id=user.id, **new_data)
+        new_request = Request(user_id=user.id, updated_by=user.id, workspace_id=self._workspace_for(user, new_data.get("collection_id")), **new_data)
         created = self.repository.create(new_request)
 
         # Duplicate headers
@@ -300,7 +319,7 @@ class RequestService:
 
         # Duplicate saved examples, like Postman
         for example in request.examples or []:
-            self.db.add(RequestExample(request_id=created.id, user_id=example.user_id, name=example.name, status_code=example.status_code,
+            self.db.add(RequestExample(request_id=created.id, user_id=example.user_id, workspace_id=created.workspace_id, name=example.name, status_code=example.status_code,
                                        reason_phrase=example.reason_phrase, response_headers=example.response_headers,
                                        response_body=example.response_body, request_snapshot=example.request_snapshot))
         self.db.commit()

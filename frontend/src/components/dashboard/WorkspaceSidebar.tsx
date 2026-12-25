@@ -9,6 +9,7 @@ import { MoveToModal, type MoveTarget } from './MoveToModal'
 import { WORKSPACE_CHANGED_EVENT } from '../../utils/sampleCollection'
 import { ImportModal } from './ImportModal'
 import { api } from '../../api'
+import { useOptionalWorkspace } from '../../workspaces'
 
 type WorkspaceSidebarProps = {
   activeNav: string
@@ -26,6 +27,8 @@ type WorkspaceSidebarProps = {
   onDuplicateRequest?: (requestId: string) => void
   onRunCollection?: (collectionId: string) => void
   onMockCollection?: (collectionId: string) => void
+  /** Move or copy the collection to another workspace (Postman's "Move" / "Copy to workspace") */
+  onMoveCollection?: (collectionId: string, name: string, mode: 'move' | 'copy') => void
   onOpenCollectionSettings?: (collectionId: string) => void
   onOpenFolderSettings?: (folderId: string) => void
   onRunFolder?: (collectionId: string, folderId: string) => void
@@ -63,11 +66,13 @@ export function WorkspaceSidebar({
   onDuplicateRequest,
   onRunCollection,
   onMockCollection,
+  onMoveCollection,
   onOpenCollectionSettings,
   onOpenFolderSettings,
   onRunFolder,
   onRequestsChanged,
 }: WorkspaceSidebarProps) {
+  const canEdit = useOptionalWorkspace()?.canEdit ?? true
   const [collectionsOpen, setCollectionsOpen] = useState(true)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const [openExamples, setOpenExamples] = useState<Set<string>>(new Set())
@@ -616,6 +621,10 @@ export function WorkspaceSidebar({
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOpenCollectionSettings?.(collection.id); setMenuOpenId(null) }}>Variables, auth &amp; scripts</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => openEditModal(collection.id, collection.name)}>Rename</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { handleExport(collection.id, collection.name); setMenuOpenId(null); }}>Export collection</div>
+                  {onMoveCollection && <>
+                    {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMoveCollection(collection.id, collection.name, 'move'); setMenuOpenId(null) }}>Move to workspace…</div>}
+                    <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMoveCollection(collection.id, collection.name, 'copy'); setMenuOpenId(null) }}>Copy to workspace…</div>
+                  </>}
                   <div className="ctx-menu-item danger" tabIndex={0} onClick={() => openDeleteModal(collection.id)}>Delete</div>
                 </div>
               )}

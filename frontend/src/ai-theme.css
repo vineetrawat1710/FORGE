@@ -953,3 +953,86 @@
 .workspace-app .runner-card-foot{display:flex;align-items:center;flex-wrap:wrap;gap:6px 16px;padding:10px 14px;border-top:1px solid var(--border);background:var(--surface-2,var(--bg));color:var(--text-muted);font-size:12px}
 .workspace-app .runner-card-foot .primary-button{margin-left:auto;display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;font-size:12px}
 .workspace-app .runner-card-foot .bad{color:var(--syntax-delete,#B34C3F)}
+
+/* ---------------- Workspaces and teams ---------------- */
+.workspace-app .ws-switcher-name{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .ws-menu-role{flex:none;padding:1px 7px;border:1px solid var(--border);border-radius:999px;color:var(--text-muted);font-size:10.5px;font-weight:600}
+.workspace-app .workspace-menu{min-width:270px;max-height:min(520px,80vh);overflow:auto}
+.workspace-app .workspace-menu>button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .workspace-menu .menu-check{color:var(--accent)}
+.workspace-app.has-ws-banner{display:flex;flex-direction:column}
+.workspace-app.has-ws-banner .workspace{height:auto;flex:1;min-height:0}
+.workspace-app .ws-banner{display:flex;align-items:center;gap:10px;padding:8px 18px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent) 8%,var(--surface));color:var(--text);font-size:12.5px}
+.workspace-app .ws-banner>svg{flex:none;color:var(--accent)}
+.workspace-app .ws-banner>span{flex:1;min-width:0}
+.workspace-app .ws-banner b{color:var(--bright)}
+.workspace-app .ws-banner em{color:#b34c3f;font-style:normal}
+.workspace-app .ws-banner button{height:28px;padding:0 12px;font-size:12px;border-radius:6px}
+.workspace-app .ws-banner.ws-viewer{background:var(--surface-2);color:var(--text-muted)}
+.workspace-app .ws-banner.ws-viewer>svg{color:var(--text-muted)}
+.workspace-app .ws-dialog{width:min(520px,100%);max-height:min(640px,90vh)}
+.workspace-app .ws-dialog.wide{width:min(680px,100%)}
+.workspace-app .ws-dialog header .ws-sub{font-family:inherit;white-space:normal}
+.workspace-app .ws-dialog-body{padding:16px 18px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.workspace-app .ws-dialog-body form{display:flex;flex-direction:column;gap:12px}
+.workspace-app .ws-dialog-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 18px;border-top:1px solid var(--border)}
+.workspace-app .ws-dialog-footer>div{display:flex;gap:8px}
+.workspace-app .ws-dialog-footer button{height:34px;padding:0 14px;border-radius:6px;font-size:13px}
+.workspace-app .ws-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--text-muted);font-weight:600}
+.workspace-app .ws-field small{font-weight:400}
+.workspace-app .ws-field .settings-input{min-width:0;width:100%;font-weight:400}
+.workspace-app .ws-note{margin:0;color:var(--text-muted);font-size:12.5px;line-height:1.55}
+.workspace-app .ws-lead{margin:0;color:var(--text);font-size:13.5px;line-height:1.55}
+.workspace-app .ws-lead b{color:var(--bright)}
+.workspace-app .ws-error{color:#b34c3f;font-size:12.5px;line-height:1.5;margin:0}
+.workspace-app .ws-roles,.workspace-app .ws-targets{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.workspace-app .ws-roles label,.workspace-app .ws-targets label{display:grid;grid-template-columns:auto auto 1fr;align-items:center;gap:4px 10px;padding:10px 12px;cursor:pointer;font-weight:400}
+.workspace-app .ws-roles label{grid-template-columns:auto 1fr}
+.workspace-app .ws-roles label span{grid-column:2;color:var(--text-muted);font-size:12px}
+.workspace-app .ws-targets label span{grid-column:3;color:var(--text-muted);font-size:12px;text-align:right}
+.workspace-app .ws-roles label+label,.workspace-app .ws-targets label+label{border-top:1px solid var(--border)}
+.workspace-app .ws-roles label strong,.workspace-app .ws-targets label strong{color:var(--bright);font-size:13px}
+.workspace-app .ws-roles label.active,.workspace-app .ws-targets label.active{background:color-mix(in srgb,var(--accent) 9%,transparent)}
+.workspace-app .ws-targets label{grid-template-columns:auto auto auto 1fr}
+.workspace-app .ws-targets label span{grid-column:4}
+.workspace-app .ws-targets label svg{color:var(--text-muted)}
+.workspace-app .ws-targets label.disabled{opacity:.55;cursor:not-allowed}
+.workspace-app .ws-roles input,.workspace-app .ws-targets input{accent-color:var(--accent);margin:0}
+.workspace-app .ws-made p{display:flex;align-items:flex-start;gap:6px;margin:0;font-size:13px;color:var(--text)}
+.workspace-app .ws-made p svg{flex:none;margin-top:3px;color:var(--accent)}
+.workspace-app .ws-made .ws-note{display:block;margin-top:10px}
+.workspace-app .ws-link{display:flex;align-items:center;gap:8px;margin-top:10px;padding:4px 4px 4px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg)}
+.workspace-app .ws-link svg{flex:none;color:var(--text-muted)}
+.workspace-app .ws-link input{flex:1;min-width:0;border:0;background:transparent;color:var(--bright);font:12px ui-monospace,monospace;outline:none}
+.workspace-app .ws-link button{height:28px;padding:0 10px;border-radius:5px;font-size:12px;display:inline-flex;align-items:center;gap:5px}
+.workspace-app .ws-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.workspace-app .ws-head .primary-button{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 14px;border-radius:6px;font-size:13px}
+.workspace-app .ws-count{margin-left:auto;font-size:10.5px;padding:1px 7px;border-radius:999px;background:color-mix(in srgb,var(--accent-solid) 14%,transparent);color:var(--accent-solid)}
+.workspace-app .ws-two{grid-template-columns:1fr 1.4fr}
+.workspace-app .ws-members{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--border)}
+.workspace-app .ws-members li{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--border)}
+.workspace-app .ws-member-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.workspace-app .ws-member-name strong{color:var(--bright);font-size:13.5px;font-weight:600}
+.workspace-app .ws-member-name em{color:var(--text-muted);font-style:normal;font-weight:400}
+.workspace-app .ws-member-name span{color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .ws-avatar-muted{background:var(--surface-2);color:var(--text-muted)}
+.workspace-app .ws-role-select{min-width:110px;height:32px}
+.workspace-app .ws-role-pill{padding:3px 10px;border:1px solid var(--border);border-radius:999px;color:var(--text);font-size:12px}
+.workspace-app .ws-remove{color:#b34c3f}
+.workspace-app .ws-role-legend{display:flex;flex-direction:column;gap:4px;margin-top:16px;color:var(--muted);font-size:12px}
+.workspace-app .ws-role-legend b{color:var(--text);font-weight:600;margin-right:4px}
+.workspace-app .ws-activity{list-style:none;margin:8px 0 0;padding:0;border-top:1px solid var(--border)}
+.workspace-app .ws-activity li{display:flex;justify-content:space-between;align-items:baseline;gap:16px;padding:10px 0;border-bottom:1px solid var(--border);font-size:13px;color:var(--text)}
+.workspace-app .ws-activity b{color:var(--bright);font-weight:600}
+.workspace-app .ws-act-detail{color:var(--muted)}
+.workspace-app .ws-activity time{flex:none;color:var(--muted);font-size:12px}
+.workspace-app .ws-byline{margin:-4px 0 6px;color:var(--text-muted);font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.workspace-app .ws-crumb-name{max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .ws-notice{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:1100;display:flex;align-items:center;gap:10px;max-width:min(560px,90vw);padding:10px 12px 10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--bright);font-size:13px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+.workspace-app .ws-notice button{display:grid;place-items:center;border:0;background:transparent;color:var(--text-muted);cursor:pointer;padding:2px}
+.workspace-app .ai-helper-needed{margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface-2);color:var(--text)}
+.workspace-app .ai-helper-head{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.workspace-app .ai-helper-head b{color:var(--bright)}
+.workspace-app .ai-helper-head .outline-button,.workspace-app .ai-helper-steps .primary-button{flex:none;height:28px;padding:0 12px;border-radius:6px;font-size:12px;cursor:pointer}
+.workspace-app .ai-helper-steps{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.workspace-app .ai-helper-steps .primary-button{align-self:flex-start}

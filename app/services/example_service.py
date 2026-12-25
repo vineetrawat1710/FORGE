@@ -37,20 +37,26 @@ class ExampleService:
     def __init__(self, db: Session):
         self.db = db
 
-    def _request(self, user, request_id: UUID) -> Request:
-        request = self.db.get(Request, request_id)
-        if request is None or request.user_id != user.id:
-            raise RequestNotFoundError("Request not found.")
-        return request
+    # an example belongs to its request: whoever can open the request can see it, editors can change it
+    def _request(self, user, request_id: UUID, edit: bool = False) -> Request:
+        from app.services import workspace_access as access
+        check = access.check_edit if edit else access.check_read
+        return check(self.db, user, self.db.get(Request, request_id), RequestNotFoundError("Request not found."))
 
-    def _example(self, user, example_id: UUID) -> RequestExample:
+    def _example(self, user, example_id: UUID, edit: bool = False) -> RequestExample:
         example = self.db.get(RequestExample, example_id)
-        if example is None or example.user_id != user.id:
+        if example is None:
             raise ExampleNotFoundError("Example not found.")
+        try:
+            self._request(user, example.request_id, edit)
+        except RequestNotFoundError:
+            raise ExampleNotFoundError("Example not found.") from None
         return example
 
     def list_all(self, user) -> list[ExampleSummary]:
-        rows = self.db.query(RequestExample).filter(RequestExample.user_id == user.id).order_by(RequestExample.created_at).all()
+        from app.services import workspace_access as access
+        rows = (self.db.query(RequestExample).join(Request, Request.id == RequestExample.request_id)
+                .filter(access.in_current(self.db, user, Request)).order_by(RequestExample.created_at).all())
         return [ExampleSummary.model_validate(r) for r in rows]
 
     def list_for(self, user, request_id: UUID) -> list[ExampleResponse]:
@@ -61,11 +67,11 @@ class ExampleService:
         return ExampleResponse.model_validate(self._example(user, example_id))
 
     def create(self, user, request_id: UUID, payload: ExampleCreate) -> ExampleResponse:
-        request = self._request(user, request_id)
+        request = self._request(user, request_id, edit=True)
         if len(request.examples) >= MAX_EXAMPLES_PER_REQUEST:
             raise ExampleLimitError(f"A request can keep up to {MAX_EXAMPLES_PER_REQUEST} examples. Delete one first.")
         example = RequestExample(
-            request_id=request.id, user_id=user.id, name=payload.name, status_code=payload.status_code,
+            request_id=request.id, user_id=user.id, workspace_id=request.workspace_id, name=payload.name, status_code=payload.status_code,
             reason_phrase=payload.reason_phrase, response_headers=[h.model_dump() for h in payload.response_headers] or None,
             response_body=payload.response_body,
             request_snapshot=_clean_snapshot(payload.request_snapshot) if payload.request_snapshot else request_snapshot(request),
@@ -76,7 +82,7 @@ class ExampleService:
         return ExampleResponse.model_validate(example)
 
     def update(self, user, example_id: UUID, payload: ExampleUpdate) -> ExampleResponse:
-        example = self._example(user, example_id)
+        example = self._example(user, example_id, edit=True)
         data = payload.model_dump(exclude_unset=True)
         if "response_headers" in data:
             data["response_headers"] = data["response_headers"] or None
@@ -89,5 +95,5 @@ class ExampleService:
         return ExampleResponse.model_validate(example)
 
     def delete(self, user, example_id: UUID) -> None:
-        self.db.delete(self._example(user, example_id))
+        self.db.delete(self._example(user, example_id, edit=True))
         self.db.commit()

@@ -145,6 +145,8 @@ class UserService:
             self._check_password(user, payload.password)
         elif payload.password.strip().lower() != user.email.lower():  # no password: typing the email confirms
             raise InvalidCredentialsError("Type your email address to confirm.")
+        from app.services.workspace_service import hand_over_before_account_delete
+        hand_over_before_account_delete(self.db, user.id)  # team work stays with the team
         self.db.query(UserIdentity).filter(UserIdentity.user_id == user.id).delete(synchronize_session=False)
         self.db.query(RequestExecutionHistory).filter(RequestExecutionHistory.user_id == user.id).delete(synchronize_session=False)
         for request in self.db.query(Request).filter(Request.user_id == user.id).all():

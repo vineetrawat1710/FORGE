@@ -1,4 +1,6 @@
 import { useCallback, useState } from 'react'
+import { canEditWorkspace, currentWorkspaceName, notify, personalWorkspaceId } from '../workspaces'
+import { confirmDialog } from '../components/dashboard/ConfirmDialog'
 import { api, executeWithHelper } from '../api'
 import { helperReady } from '../localHelper'
 import { getPrefs } from '../prefs'
@@ -122,6 +124,25 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
 
   const save = useCallback(async () => {
     if (!activeTab) return
+    if (!canEditWorkspace()) {
+      // a viewer can't change the team's requests: offer a private copy instead (Postman's "Save as")
+      const ok = await confirmDialog({
+        title: `You’re a viewer in ${currentWorkspaceName()}`,
+        message: 'You can’t change requests here. Save a copy of this request to your personal workspace instead?',
+        confirmLabel: 'Save a copy',
+      })
+      if (!ok) return
+      setWorking(true)
+      try {
+        await api.requests.create({ ...savePayloadFromDraft(activeTab.draft, null), collection_id: null, folder_id: null }, personalWorkspaceId() || undefined)
+        notify(`Saved a copy of “${activeTab.draft.name || 'Untitled request'}” to your personal workspace.`)
+      } catch (error) {
+        setGlobalError(error instanceof Error ? error.message : 'Unable to save a copy.')
+      } finally {
+        setWorking(false)
+      }
+      return
+    }
     setWorking(true)
     setGlobalError('')
     try {
@@ -164,7 +185,7 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     setWorking(true)
     setGlobalError('')
     try {
-      if (getPrefs().autoSaveOnSend && (!active || fingerprint(draft) !== activeTab.savedFingerprint)) {
+      if (getPrefs().autoSaveOnSend && canEditWorkspace() && (!active || fingerprint(draft) !== activeTab.savedFingerprint)) {
         try {
           if (!active && (!draft.name.trim() || draft.name.trim() === 'Untitled request')) draft = { ...draft, name: nameFromUrl(draft) }
           const saved = active

@@ -157,3 +157,15 @@ class FolderNotFoundError(CollectionNotFoundError):
 class FolderRuleError(CollectionError):
     """A folder change that cannot be made (too deep, into itself, another collection's folder...)."""
     pass
+
+
+class WorkspaceNotFoundError(Exception):
+    pass
+
+
+class WorkspacePermissionError(Exception):
+    """A member whose role does not allow this (a viewer saving, an editor managing members, ...)."""
+
+
+class WorkspaceRuleError(ValueError):
+    """A workspace rule: the last admin can't leave, a personal workspace can't be shared, an invite expired, ..."""

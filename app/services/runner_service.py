@@ -42,14 +42,10 @@ class CollectionRunner:
 
     # ------------------------------------------------------------------ setup
     def _load(self, user: User, collection_id: UUID, options: CollectionRunRequest) -> tuple[Collection, list[Request]]:
-        collection = self.db.get(Collection, collection_id)
-        if collection is None:
-            raise CollectionNotFoundError("Collection not found.")
-        if collection.user_id != user.id:
-            raise CollectionAccessDeniedError("You do not own this collection.")
-        in_collection = list(self.db.execute(
-            select(Request).where(Request.collection_id == collection_id, Request.user_id == user.id)
-        ).scalars())
+        from app.services import workspace_access as access
+        collection = access.check_read(self.db, user, self.db.get(Collection, collection_id), CollectionNotFoundError("Collection not found."))
+        in_collection = [r for r in self.db.execute(select(Request).where(Request.collection_id == collection_id)).scalars()
+                         if access.can_read(self.db, user, r)]
         from app.services.folder_service import sidebar_order
         in_collection = sidebar_order(self.db, collection_id, in_collection, options.folder_id)
         if options.request_ids:
@@ -70,11 +66,8 @@ class CollectionRunner:
         if options.environment_id is None:
             return False, None  # the active environment, looked up per request
         repo = self.execution_service.environment_service.repository
-        env = repo.get_by_id(options.environment_id)
-        if env is None:
-            raise EnvironmentNotFoundError("Environment not found.")
-        if env.user_id != user.id:
-            raise EnvironmentAccessDeniedError("You do not own this environment.")
+        from app.services import workspace_access as access
+        env = access.check_read(self.db, user, repo.get_by_id(options.environment_id), EnvironmentNotFoundError("Environment not found."))
         return True, env
 
     def plan(self, user: User, collection_id: UUID, options: CollectionRunRequest) -> tuple[Collection, list[Request], int, tuple[bool, Any]]:
@@ -88,7 +81,7 @@ class CollectionRunner:
     # ------------------------------------------------------------------ run
     async def events(self, user: User, collection_id: UUID, options: CollectionRunRequest, planned=None) -> AsyncIterator[dict[str, Any]]:
         collection, requests, iterations, (use_env, env) = planned or self.plan(user, collection_id, options)
-        active = env if use_env else self.execution_service._get_active_environment(user.id)
+        active = env if use_env else self.execution_service._get_active_environment(user)
         summary = RunSummary(collection_id=collection.id, collection_name=collection.name, environment=active.name if active else None, iterations=iterations)
         yield {"type": "start", "collection": collection.name, "environment": summary.environment, "iterations": iterations,
                "requests": [{"id": str(r.id), "name": r.name, "method": r.method} for r in requests]}

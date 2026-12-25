@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, PrivateAttr, field_validator
 
 
 def _trim_string(value: str | None) -> str | None:
@@ -110,6 +110,9 @@ class UserResponse(BaseModel):
     updated_at: datetime = Field(..., description="Last update timestamp.")
     has_password: bool = Field(default=True, description="False for accounts made with GitHub / Google that have no password yet.")
     linked_providers: list[str] = Field(default_factory=list, description="GitHub / Google accounts that log in to this user.")
+    # the request's workspace (X-Workspace-Id), set by get_current_user; never serialized
+    _workspace_id: UUID | None = PrivateAttr(default=None)
+    _workspace_role: str | None = PrivateAttr(default=None)
 
 
 class Token(BaseModel):

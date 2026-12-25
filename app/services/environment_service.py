@@ -8,6 +8,7 @@ from app.models.environment import Environment
 from app.models.user import User
 from app.repositories.environment_repository import EnvironmentRepository
 from app.schemas.environment import EnvironmentCreate, EnvironmentListItem, EnvironmentResponse, EnvironmentUpdate
+from app.services import workspace_access as access
 
 
 VARIABLE_PATTERN = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
@@ -32,84 +33,89 @@ class EnvironmentService:
                 masked[key] = masked_value
         return masked
 
-    def _to_response(self, environment: Environment) -> EnvironmentResponse:
+    def _is_active(self, user, environment: Environment) -> bool:
+        if user is None:
+            return bool(environment.is_active)
+        active = self.repository.get_active_by_user(user)
+        return active is not None and active.id == environment.id
+
+    def _to_response(self, environment: Environment, user=None) -> EnvironmentResponse:
         return EnvironmentResponse(
             id=environment.id,
             user_id=environment.user_id,
+            workspace_id=environment.workspace_id,
             name=environment.name,
             description=environment.description,
             variables=self._mask_variables(environment.variables or {}),
-            is_active=environment.is_active,
+            is_active=self._is_active(user, environment),
             created_at=environment.created_at,
             updated_at=environment.updated_at,
         )
 
-    def _to_list_item(self, environment: Environment) -> EnvironmentListItem:
-        return EnvironmentListItem.model_validate(environment)
+    def _to_list_item(self, environment: Environment, active_id=None) -> EnvironmentListItem:
+        return EnvironmentListItem(
+            id=environment.id, name=environment.name, description=environment.description,
+            is_active=active_id is not None and environment.id == active_id,
+            created_at=environment.created_at, updated_at=environment.updated_at,
+        )
+
+    def _owned(self, user: User, environment_id: UUID, edit: bool) -> Environment:
+        environment = self.repository.get_by_id(environment_id)
+        not_found = EnvironmentNotFoundError("Environment not found.")
+        if edit:
+            return access.check_edit(self.db, user, environment, not_found)
+        return access.check_read(self.db, user, environment, not_found)
 
     def create(self, user: User, payload: EnvironmentCreate) -> EnvironmentResponse:
-        if payload.is_active:
-            self.repository.unset_active_for_user(user.id)
-
+        workspace_id = access.check_can_create(self.db, user)
         environment = Environment(
             user_id=user.id,
+            workspace_id=workspace_id,
             name=payload.name,
             description=payload.description,
             variables=payload.variables,
-            is_active=payload.is_active,
+            is_active=False,
         )
         created = self.repository.create(environment)
-        return self._to_response(created)
+        if payload.is_active:
+            self.repository.set_active(user, created)
+        access.log(self.db, user, workspace_id, "created", "environment", created.name, created.id)
+        return self._to_response(created, user)
 
     def list(self, user: User) -> list[EnvironmentListItem]:
-        return [self._to_list_item(environment) for environment in self.repository.list_by_user(user.id)]
+        active = self.repository.get_active_by_user(user)
+        active_id = active.id if active is not None else None
+        return [self._to_list_item(environment, active_id) for environment in self.repository.list_by_user(user)]
 
     def get(self, user: User, environment_id: UUID) -> EnvironmentResponse:
-        environment = self.repository.get_by_id(environment_id)
-        if environment is None:
-            raise EnvironmentNotFoundError("Environment not found.")
-        self._ensure_ownership(environment, user.id)
-        return self._to_response(environment)
+        return self._to_response(self._owned(user, environment_id, edit=False), user)
 
     def update(self, user: User, environment_id: UUID, payload: EnvironmentUpdate) -> EnvironmentResponse:
-        environment = self.repository.get_by_id(environment_id)
-        if environment is None:
-            raise EnvironmentNotFoundError("Environment not found.")
-        self._ensure_ownership(environment, user.id)
-
+        environment = self._owned(user, environment_id, edit=True)
         data = payload.model_dump(exclude_unset=True)
+        data.pop("is_active", None)  # activating is per member: use activate()
         updated = self.repository.update(environment, data)
-        return self._to_response(updated)
+        access.log(self.db, user, updated.workspace_id, "updated", "environment", updated.name, updated.id, ", ".join(data) or None)
+        return self._to_response(updated, user)
 
     def delete(self, user: User, environment_id: UUID) -> None:
-        environment = self.repository.get_by_id(environment_id)
-        if environment is None:
-            raise EnvironmentNotFoundError("Environment not found.")
-        self._ensure_ownership(environment, user.id)
+        environment = self._owned(user, environment_id, edit=True)
+        ws, name, eid = environment.workspace_id, environment.name, environment.id
         self.repository.delete(environment)
+        access.log(self.db, user, ws, "deleted", "environment", name, eid)
 
     def activate(self, user: User, environment_id: UUID) -> EnvironmentResponse:
-        environment = self.repository.get_by_id(environment_id)
-        if environment is None:
-            raise EnvironmentNotFoundError("Environment not found.")
-        self._ensure_ownership(environment, user.id)
-
-        current = self.repository.get_active_by_user(user.id)
-        if current is not None and current.id != environment.id:
-            current.is_active = False
-            self.repository.update(current, {"is_active": False})
-
-        environment.is_active = True
-        updated = self.repository.update(environment, {"is_active": True})
-        return self._to_response(updated)
+        """Any member (viewers too) picks which environment they use; it changes nothing for others."""
+        environment = self._owned(user, environment_id, edit=False)
+        if environment.workspace_id is not None and environment.workspace_id != access.current_workspace_id(self.db, user):
+            raise EnvironmentNotFoundError("Environment not found.")  # only one of the open workspace's environments
+        self.repository.set_active(user, environment)
+        return self._to_response(environment, user)
 
     def deactivate(self, user: User) -> None:
-        current = self.repository.get_active_by_user(user.id)
-        if current is not None:
-            current.is_active = False
-            self.repository.update(current, {"is_active": False})
+        self.repository.set_active(user, None)
 
-    def get_active_environment(self, user_id: UUID) -> Environment:
+    def get_active_environment(self, user_id) -> Environment:
         environment = self.repository.get_active_by_user(user_id)
         if environment is None:
             raise ActiveEnvironmentNotFoundError("No active environment found.")

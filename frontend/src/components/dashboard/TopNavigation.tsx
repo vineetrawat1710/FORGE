@@ -1,9 +1,10 @@
-import { Bot, Check, ChevronDown, Clock3, FolderOpen, History, Layers, Download, Keyboard, LogOut, Settings, Sparkles, UserRound } from 'lucide-react'
+import { Bot, ChevronDown, Clock3, Download, Keyboard, LogOut, Settings, Sparkles, UserRound } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { EnvironmentSelector } from './EnvironmentSelector'
 import type { CollectionSummary, EnvironmentSummary, RequestItem } from '../../types/api'
 import { GlobalSearch } from './GlobalSearch'
 import { api } from '../../api'
+import { WorkspaceMenuItems, useOptionalWorkspace } from '../../workspaces'
 
 type TopNavigationProps = {
   lightTheme: boolean
@@ -19,16 +20,13 @@ type TopNavigationProps = {
   onToggleTheme: () => void
   onToggleAI: () => void
   onLogout: () => void
+  onPickWorkspace?: (id: string) => void
+  /** true: made from "Invite people" in the personal workspace (invite right after) */
+  onCreateWorkspace?: (forInvite: boolean) => void
+  onInvitePeople?: () => void
 }
 
 type Me = { username: string; email: string }
-
-const SECTIONS = [
-  { nav: 'Collections', icon: FolderOpen },
-  { nav: 'Environments', icon: Layers },
-  { nav: 'History', icon: History },
-  { nav: 'AI Assistant', icon: Sparkles },
-]
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
@@ -46,7 +44,8 @@ function useDismiss(open: boolean, close: () => void) {
   return ref
 }
 
-export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeNav, environments, requests, collections, onOpenRequest, onRefreshEnvironments, onNavigate, onToggleTheme, onToggleAI, onLogout }: TopNavigationProps) {
+export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeNav, environments, requests, collections, onOpenRequest, onRefreshEnvironments, onNavigate, onToggleTheme, onToggleAI, onLogout, onPickWorkspace, onCreateWorkspace, onInvitePeople }: TopNavigationProps) {
+  const ws = useOptionalWorkspace()
   const [menu, setMenu] = useState<'workspace' | 'profile' | null>(null)
   const [me, setMe] = useState<Me | null>(null)
   const close = () => setMenu(null)
@@ -71,24 +70,27 @@ export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeN
     <div className="brand"><span className="brand-mark">A</span><span>API Studio</span><span className="brand-ai">AI</span></div>
 
     <div className="menu-anchor" ref={workspaceRef}>
-      <button className="workspace-switcher" aria-haspopup="menu" aria-expanded={menu === 'workspace'} onClick={() => setMenu(m => m === 'workspace' ? null : 'workspace')}>
-        Personal workspace <ChevronDown size={14} className={menu === 'workspace' ? 'chev open' : 'chev'} />
+      <button className="workspace-switcher" aria-haspopup="menu" aria-expanded={menu === 'workspace'} title={ws?.current?.name || 'Personal workspace'} onClick={() => setMenu(m => m === 'workspace' ? null : 'workspace')}>
+        <span className="ws-switcher-name">{ws?.current?.name || 'Personal workspace'}</span>
+        {ws?.current?.role === 'viewer' && <small className="ws-menu-role">Viewer</small>}
+        <ChevronDown size={14} className={menu === 'workspace' ? 'chev open' : 'chev'} />
       </button>
       {menu === 'workspace' && (
         <div className="top-menu workspace-menu" role="menu">
-          <div className="menu-title">Personal workspace</div>
-          {account}
+          <div className="menu-title">{ws?.current?.name || 'Personal workspace'}</div>
           <div className="menu-stats">
+            {ws?.isTeam && <span>{plural(ws.current?.member_count || ws.members.length, 'member')}</span>}
             <span>{plural(collections.length, 'collection')}</span>
             <span>{plural(requests.length, 'request')}</span>
             <span>{plural(environments.length, 'environment')}</span>
           </div>
           <div className="menu-sep" />
-          {SECTIONS.map(({ nav, icon: Icon }) => (
-            <button key={nav} role="menuitem" className={activeNav === nav ? 'active' : ''} onClick={() => go(nav)}>
-              <Icon size={14} /> <span>{nav}</span> {activeNav === nav && <Check size={13} className="menu-check" />}
-            </button>
-          ))}
+          {ws ? <WorkspaceMenuItems
+            onPick={id => { close(); if (id !== ws.current?.id) onPickWorkspace?.(id) }}
+            onCreate={() => { close(); onCreateWorkspace?.(false) }}
+            onInvite={() => { close(); if (ws.isTeam) onInvitePeople?.(); else onCreateWorkspace?.(true) }}
+            onSettings={() => go('Workspace')}
+          /> : account}
         </div>
       )}
     </div>

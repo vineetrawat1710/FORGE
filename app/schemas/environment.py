@@ -43,6 +43,7 @@ class EnvironmentResponse(BaseModel):
 
     id: UUID
     user_id: UUID
+    workspace_id: UUID | None = None
     name: str
     description: str | None
     variables: dict[str, dict[str, object]]

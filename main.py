@@ -35,6 +35,9 @@ from app.core.exceptions import (
     CollectionAccessDeniedError,
     CollectionNotFoundError,
     FolderRuleError,
+    WorkspaceNotFoundError,
+    WorkspacePermissionError,
+    WorkspaceRuleError,
     ExportError,
     ImportLimitExceededError,
     ImportParseError,
@@ -48,6 +51,7 @@ from app.core.exceptions import (
 )
 from app.core.logging import get_logger
 from app.routers.folder_router import router as folder_router
+from app.routers.workspace_router import router as workspace_router
 from app.routers.collection_router import router as collection_router
 from app.routers.ai_router import router as ai_router
 from app.routers.import_export_router import router as import_export_router
@@ -340,6 +344,7 @@ app.include_router(mock_public_router)
 app.include_router(relay_router)
 app.include_router(collection_router)
 app.include_router(folder_router)
+app.include_router(workspace_router)
 app.include_router(request_router)
 app.include_router(history_router)
 app.include_router(import_export_router)
@@ -522,6 +527,24 @@ async def request_execution_error_handler(request: Request, exc: RequestExecutio
         }
         response = JSONResponse(status_code=400, content=content)
     return attach_request_id(response, request_id)
+
+
+@app.exception_handler(WorkspaceNotFoundError)
+async def workspace_not_found_handler(request: Request, exc: WorkspaceNotFoundError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("workspace_not_found", str(exc) or "Workspace not found.", request_id, 404), request_id)
+
+
+@app.exception_handler(WorkspacePermissionError)
+async def workspace_permission_handler(request: Request, exc: WorkspacePermissionError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("workspace_permission", str(exc), request_id, 403), request_id)
+
+
+@app.exception_handler(WorkspaceRuleError)
+async def workspace_rule_handler(request: Request, exc: WorkspaceRuleError):
+    request_id = get_request_id(request)
+    return attach_request_id(build_error_response("workspace_rule", str(exc), request_id, 400), request_id)
 
 
 @app.exception_handler(FolderRuleError)

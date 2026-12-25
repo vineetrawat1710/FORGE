@@ -264,6 +264,8 @@ class AIAgentRunResponse(BaseModel):
     proposed_requests: list[AgentProposedRequest] = Field(default_factory=list)
     proposed_collection: str | None = None
     conversation_id: str | None = None
+    # a request to localhost / the local network was not sent: the Forge local helper is needed (the UI offers to set it up)
+    needs_helper: bool = False
 
 
 AIAgentRunRequest.model_rebuild()

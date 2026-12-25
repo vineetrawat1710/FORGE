@@ -1,4 +1,5 @@
 import { useState, type CSSProperties } from 'react'
+import { HelperSteps, useHelperState } from './HelperSetup'
 import {
   AlertTriangle, Ban, CheckCircle, XCircle, Clock, Bug, Wrench, Database, Lightbulb, ArrowRight, Copy, Check, WifiOff, Info,
   CornerDownRight, RotateCw, Play, FolderPlus, ExternalLink, Loader2,
@@ -216,7 +217,7 @@ export function AgentResultCard({
 
   // A direct conversational reply (no tools used, nothing structured): show it as a plain message.
   const conversational = result.verdict === 'info' && !result.points.length && !result.steps.length
-    && !result.proposed_requests?.length && !suggestion && !result.needs_confirmation
+    && !result.proposed_requests?.length && !suggestion && !result.needs_confirmation && !result.needs_helper
   if (conversational) {
     return (
       <div style={{
@@ -298,6 +299,7 @@ export function AgentResultCard({
           </button>
         </div>
       )}
+      {result.needs_helper && <HelperForAnswer isLatest={isLatest} wide={wide} onAsk={onAsk} />}
       {result.needs_confirmation && isLatest && !confirmDismissed && (
         <ConfirmationCard
           method={result.needs_confirmation.method}
@@ -308,4 +310,24 @@ export function AgentResultCard({
       )}
     </div>
   )
+}
+
+/** "Not sent": the AI tried to reach localhost without the Forge helper. Set it up right here, then ask again. */
+function HelperForAnswer({ isLatest, wide, onAsk }: { isLatest: boolean; wide: boolean; onAsk?: (text: string) => void }) {
+  const [open, setOpen] = useState(false)
+  return <div className="ai-helper-needed" style={{ fontSize: wide ? '13px' : '12px' }}>
+    <div className="ai-helper-head">
+      <span><b>Not sent.</b> Forge’s server can’t reach your computer’s localhost. The Forge helper sends these requests from your machine.</span>
+      {!open && <button className="outline-button" onClick={() => setOpen(true)}>Set up helper</button>}
+    </div>
+    {open && <HelperInline onReady={isLatest && onAsk ? () => onAsk('The Forge helper is running now. Try sending it again.') : undefined} />}
+  </div>
+}
+
+function HelperInline({ onReady }: { onReady?: () => void }) {
+  const state = useHelperState()
+  return <div className="ai-helper-steps">
+    <HelperSteps state={state} />
+    {state?.running && onReady && <button className="primary-button" onClick={onReady}>Send it again</button>}
+  </div>
 }

@@ -20,8 +20,11 @@ class CollectionRepository:
         stmt = select(Collection).options(selectinload(Collection.tags)).where(Collection.id == collection_id)
         return self.db.execute(stmt).scalar_one_or_none()
 
-    def list_by_user(self, user_id: UUID) -> list[Collection]:
-        stmt = select(Collection).options(selectinload(Collection.tags)).where(Collection.user_id == user_id).order_by(Collection.created_at.desc())
+    def list_by_user(self, user) -> list[Collection]:
+        """Collections of the current workspace (`user` may be a bare id: their personal workspace)."""
+        from app.services import workspace_access as access
+        user = access.as_user(user)
+        stmt = select(Collection).options(selectinload(Collection.tags)).where(access.in_current(self.db, user, Collection)).order_by(Collection.created_at.desc())
         return list(self.db.execute(stmt).scalars())
 
     def update(self, collection: Collection) -> Collection:

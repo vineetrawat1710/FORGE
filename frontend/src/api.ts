@@ -1,6 +1,11 @@
-import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse, FolderItem } from './types/api'
-import { helperSend, type RelayJob } from './localHelper'
+import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse, FolderItem, WorkspaceSummary, WorkspaceDetail, WorkspaceRole, WorkspaceMember, WorkspaceInvite, WorkspaceActivity, MyInvite, InvitePreview } from './types/api'
+import { helperReady, helperSend, type RelayJob } from './localHelper'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
+
+// The workspace the app is showing: sent with every call, so the server answers for that workspace.
+const WORKSPACE_KEY = 'forge_workspace_id'
+export const currentWorkspaceId = () => localStorage.getItem(WORKSPACE_KEY) || ''
+export const setCurrentWorkspaceId = (id: string | null) => { if (id) localStorage.setItem(WORKSPACE_KEY, id); else localStorage.removeItem(WORKSPACE_KEY) }
 
 export type ApiEnvelope<T> = { success?: boolean; data?: T; message?: string; request_id?: string }
 export type RunTest = { name: string; passed: boolean; skipped?: boolean; error?: string | null }
@@ -67,6 +72,8 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
   if (!skipAuth) {
     const access = localStorage.getItem('api_studio_access_token')
     if (access) headers.set('Authorization', `Bearer ${access}`)
+    const ws = currentWorkspaceId()
+    if (ws && !headers.has('X-Workspace-Id')) headers.set('X-Workspace-Id', ws)
   }
 
   const controller = new AbortController(); const timeout = window.setTimeout(() => controller.abort(), timeoutMs)
@@ -113,6 +120,8 @@ export async function runCollection(
   const headers = new Headers({ 'Content-Type': 'application/json' })
   const access = localStorage.getItem('api_studio_access_token')
   if (access) headers.set('Authorization', `Bearer ${access}`)
+  const ws = currentWorkspaceId()
+  if (ws) headers.set('X-Workspace-Id', ws)
   const response = await fetch(`${API_BASE}/api/v1/collections/${collectionId}/run`, { method: 'POST', headers, body: JSON.stringify(options), signal })
   if (!response.ok) {
     if (response.status === 401 && !retried && await refreshAccessToken()) return runCollection(collectionId, options, onEvent, signal, true)
@@ -135,13 +144,20 @@ export async function runCollection(
 }
 /** Send through the Forge local helper: the server streams `relay` jobs for hops to localhost or the local
  * network, the helper sends them from this computer, and the answers go back to the same run. */
-export async function executeWithHelper(draft: unknown, retried = false): Promise<ExecutionResult> {
+export function executeWithHelper(draft: unknown): Promise<ExecutionResult> {
+  return streamWithHelper<ExecutionResult>('/api/v1/requests/execute/stream', draft)
+}
+
+/** Same protocol for any call that may send requests (the AI agents): relay jobs go to the helper. */
+async function streamWithHelper<T>(path: string, payload: unknown, retried = false): Promise<T> {
   const headers = new Headers({ 'Content-Type': 'application/json' })
   const access = localStorage.getItem('api_studio_access_token')
   if (access) headers.set('Authorization', `Bearer ${access}`)
-  const response = await fetch(`${API_BASE}/api/v1/requests/execute/stream`, { method: 'POST', headers, body: JSON.stringify(draft) })
+  const ws = currentWorkspaceId()
+  if (ws) headers.set('X-Workspace-Id', ws)
+  const response = await fetch(`${API_BASE}${path}`, { method: 'POST', headers, body: JSON.stringify(payload) })
   if (!response.ok) {
-    if (response.status === 401 && !retried && await refreshAccessToken()) return executeWithHelper(draft, true)
+    if (response.status === 401 && !retried && await refreshAccessToken()) return streamWithHelper<T>(path, payload, true)
     throw new Error(errorMessage(await response.json().catch(() => ({}))))
   }
   const reader = response.body!.getReader()
@@ -155,7 +171,7 @@ export async function executeWithHelper(draft: unknown, retried = false): Promis
       const line = buffer.slice(0, newline).trim()
       buffer = buffer.slice(newline + 1)
       if (!line) continue
-      const event = JSON.parse(line) as ({ type: 'relay' } & RelayJob) | { type: 'result'; data: ExecutionResult } | { type: 'error'; status: number; body: ApiErrorPayload & { error?: { details?: unknown } } }
+      const event = JSON.parse(line) as ({ type: 'relay' } & RelayJob) | { type: 'result'; data: T } | { type: 'error'; status: number; body: ApiErrorPayload & { error?: { details?: unknown } } }
       if (event.type === 'relay') {
         const answer = await helperSend(event)
         await request(`/api/v1/relay/${encodeURIComponent(event.id)}`, { method: 'POST', body: JSON.stringify(answer), timeoutMs: 60000 })
@@ -214,7 +230,7 @@ export const api = {
   },
   collections: { list: () => request('/api/v1/collections'), get: (id: string) => request(`/api/v1/collections/${id}`), create: (value: unknown) => request('/api/v1/collections', { method: 'POST', ...body(value) }), update: (id: string, value: unknown) => request(`/api/v1/collections/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/collections/${id}`, { method: 'DELETE' }), favorite: (id: string, active: boolean) => request(`/api/v1/collections/${id}/favorite`, { method: active ? 'POST' : 'DELETE' }) },
   folders: { list: () => request<FolderItem[]>('/api/v1/folders'), create: (value: { collection_id: string; parent_id?: string | null; name: string }) => request<FolderItem>('/api/v1/folders', { method: 'POST', ...body(value) }), update: (id: string, value: unknown) => request<FolderItem>(`/api/v1/folders/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request<{ requests_deleted: number }>(`/api/v1/folders/${id}`, { method: 'DELETE' }), place: (id: string, value: { collection_id: string; parent_id: string | null; before_id: string | null }) => request<FolderItem>(`/api/v1/folders/${id}/place`, { method: 'POST', ...body(value) }), placeRequest: (id: string, value: { collection_id: string; folder_id: string | null; before_id: string | null }) => request<{ placed: boolean }>(`/api/v1/folders/requests/${id}/place`, { method: 'POST', ...body(value) }) },
-  requests: { list: () => request('/api/v1/requests'), get: (id: string) => request(`/api/v1/requests/${id}`), create: (value: unknown) => request('/api/v1/requests', { method: 'POST', ...body(value) }), duplicate: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/duplicate`, { method: 'POST', ...(value ? body(value) : {}) }), update: (id: string, value: unknown) => request(`/api/v1/requests/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/requests/${id}`, { method: 'DELETE' }), executeDraft: (value: unknown) => request<ExecutionResult>('/api/v1/requests/execute', { method: 'POST', timeoutMs: 330000, ...body(value) }), execute: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/execute`, { method: 'POST', ...body(value || {}) }), history: (id: string) => request(`/api/v1/requests/${id}/history`) },
+  requests: { list: () => request('/api/v1/requests'), get: (id: string) => request(`/api/v1/requests/${id}`), create: (value: unknown, workspaceId?: string) => request('/api/v1/requests', { method: 'POST', ...body(value), ...(workspaceId ? { headers: { 'X-Workspace-Id': workspaceId } } : {}) }), duplicate: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/duplicate`, { method: 'POST', ...(value ? body(value) : {}) }), update: (id: string, value: unknown) => request(`/api/v1/requests/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/requests/${id}`, { method: 'DELETE' }), executeDraft: (value: unknown) => request<ExecutionResult>('/api/v1/requests/execute', { method: 'POST', timeoutMs: 330000, ...body(value) }), execute: (id: string, value?: unknown) => request(`/api/v1/requests/${id}/execute`, { method: 'POST', ...body(value || {}) }), history: (id: string) => request(`/api/v1/requests/${id}/history`) },
   environments: { list: () => request('/api/v1/environments'), get: (id: string) => request<any>(`/api/v1/environments/${id}`), create: (value: unknown) => request('/api/v1/environments', { method: 'POST', ...body(value) }), update: (id: string, value: unknown) => request(`/api/v1/environments/${id}`, { method: 'PATCH', ...body(value) }), remove: (id: string) => request(`/api/v1/environments/${id}`, { method: 'DELETE' }), activate: (id: string) => request(`/api/v1/environments/${id}/activate`, { method: 'POST' }), deactivate: () => request('/api/v1/environments/deactivate', { method: 'POST' }) },
   history: {
     list: (params?: any) => {
@@ -238,8 +254,9 @@ export const api = {
     clear: (failedOnly = false) => request<{ deleted: number }>(`/api/v1/history${failedOnly ? '?failed_only=true' : ''}`, { method: 'DELETE' }),
   },
   ai: { 
-    agent: (value: unknown) => request<AgentResult>('/api/v1/ai/agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
-    workspaceAgent: (value: unknown) => request<AgentResult>('/api/v1/ai/workspace-agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
+    // With the Forge local helper running, the AI's sends to localhost go from this computer (like Send does)
+    agent: async (value: unknown) => (await helperReady()) ? streamWithHelper<AgentResult>('/api/v1/ai/agent/stream', value) : request<AgentResult>('/api/v1/ai/agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
+    workspaceAgent: async (value: unknown) => (await helperReady()) ? streamWithHelper<AgentResult>('/api/v1/ai/workspace-agent/stream', value) : request<AgentResult>('/api/v1/ai/workspace-agent', { method: 'POST', timeoutMs: 190000, ...body(value) }),
     chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), 
     generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), 
     diagnose: (payload: { request: unknown; response: unknown }) => request<import('./components/dashboard/Diagnosis').Diagnosis>('/api/v1/ai/diagnose', { method: 'POST', ...body(payload) }),
@@ -254,6 +271,26 @@ export const api = {
       get: (id: string) => request(`/api/v1/ai/conversations/${id}`),
       remove: (id: string) => request(`/api/v1/ai/conversations/${id}`, { method: 'DELETE' }),
     }
+  },
+  workspaces: {
+    list: () => request<WorkspaceSummary[]>('/api/v1/workspaces'),
+    create: (value: { name: string; description?: string | null }) => request<WorkspaceSummary>('/api/v1/workspaces', { method: 'POST', ...body(value) }),
+    get: (id: string) => request<WorkspaceDetail>(`/api/v1/workspaces/${id}`),
+    update: (id: string, value: { name?: string; description?: string | null }) => request<WorkspaceSummary>(`/api/v1/workspaces/${id}`, { method: 'PATCH', ...body(value) }),
+    remove: (id: string) => request<Record<string, number>>(`/api/v1/workspaces/${id}`, { method: 'DELETE' }),
+    leave: (id: string) => request(`/api/v1/workspaces/${id}/leave`, { method: 'POST' }),
+    setRole: (id: string, userId: string, role: WorkspaceRole) => request<WorkspaceMember>(`/api/v1/workspaces/${id}/members/${userId}`, { method: 'PATCH', ...body({ role }) }),
+    removeMember: (id: string, userId: string) => request(`/api/v1/workspaces/${id}/members/${userId}`, { method: 'DELETE' }),
+    invite: (id: string, email: string, role: WorkspaceRole) => request<WorkspaceInvite & { token: string }>(`/api/v1/workspaces/${id}/invites`, { method: 'POST', ...body({ email, role }) }),
+    revokeInvite: (id: string, inviteId: string) => request(`/api/v1/workspaces/${id}/invites/${inviteId}`, { method: 'DELETE' }),
+    activity: (id: string, limit = 100) => request<WorkspaceActivity[]>(`/api/v1/workspaces/${id}/activity?limit=${limit}`),
+    myInvites: () => request<MyInvite[]>('/api/v1/workspaces/invites/mine'),
+    preview: (token: string) => request<InvitePreview>('/api/v1/workspaces/invites/preview', { method: 'POST', ...body({ token }) }),
+    acceptLink: (token: string) => request<WorkspaceSummary>('/api/v1/workspaces/invites/accept', { method: 'POST', ...body({ token }) }),
+    accept: (inviteId: string) => request<WorkspaceSummary>(`/api/v1/workspaces/invites/${inviteId}/accept`, { method: 'POST' }),
+    decline: (inviteId: string) => request(`/api/v1/workspaces/invites/${inviteId}/decline`, { method: 'POST' }),
+    moveCollection: (collectionId: string, workspaceId: string, mode: 'move' | 'copy') => request<{ collection_id: string; workspace_id: string; name: string }>(`/api/v1/workspaces/move/collection/${collectionId}`, { method: 'POST', timeoutMs: 60000, ...body({ workspace_id: workspaceId, mode }) }),
+    moveEnvironment: (environmentId: string, workspaceId: string, mode: 'move' | 'copy') => request<{ environment_id: string; workspace_id: string; name: string }>(`/api/v1/workspaces/move/environment/${environmentId}`, { method: 'POST', ...body({ workspace_id: workspaceId, mode }) }),
   },
   imports: { parseCurl: (content: string) => request<any>('/api/v1/import/curl/parse', { method: 'POST', ...body({ content }) }), postman: (value: unknown) => request('/api/v1/import/postman', { method: 'POST', ...body(value) }), postmanPreview: (value: unknown) => request<any>('/api/v1/import/postman/preview', { method: 'POST', ...body(value) }), openapi: (value: unknown) => request('/api/v1/import/openapi', { method: 'POST', ...body(value) }), openapiPreview: (value: unknown) => request<OpenAPIPreviewResponse>('/api/v1/import/openapi/preview', { method: 'POST', timeoutMs: 40000, ...body(value) }), curl: (value: unknown) => request('/api/v1/import/curl', { method: 'POST', ...body(value) }), environment: (content: string) => request<{ environment_id: string; notes: string[] }>('/api/v1/import/environment', { method: 'POST', ...body({ content }) }) },
   exports: { environment: (id: string, includeSecrets = false) => request<{ filename: string; content: string }>(`/api/v1/export/environment/${id}${includeSecrets ? '?include_secrets=true' : ''}`), postman: (id: string) => request<any>(`/api/v1/export/postman/${id}`), openapi: (id: string) => request<any>(`/api/v1/export/openapi/${id}`), curl: (id: string) => request<any>(`/api/v1/export/curl/${id}`) },

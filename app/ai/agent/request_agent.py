@@ -5,6 +5,7 @@ typed points (cause / fix / data / insight / next_step / warning) that the UI re
 from __future__ import annotations
 
 import json
+from urllib.parse import urlparse
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -277,12 +278,14 @@ class RequestAgent:
     tools = TOOLS
     step_max_tokens = STEP_MAX_TOKENS
 
-    def __init__(self, db: Session, provider: Any | None = None, max_steps: int | None = None):
+    def __init__(self, db: Session, provider: Any | None = None, max_steps: int | None = None, relay: Any | None = None):
         settings = get_settings()
         self.provider = provider or GroqProvider(model=settings.ai_chat_model)
         self.max_steps = max_steps or settings.ai_agent_max_steps
-        self.execution_service = ExecutionService(db)
+        # with a relay (the browser has the Forge local helper), sends to localhost go from the user's own machine
+        self.execution_service = ExecutionService(db, relay=relay)
         self.db = db
+        self.needs_helper = False
 
     # ------------------------------------------------------------------ context
 
@@ -383,6 +386,17 @@ class RequestAgent:
         try:
             execution = await self.execution_service.execute_draft(user, draft)
         except (RequestExecutionError, RequestNotFoundError) as exc:
+            if str(exc).startswith("Target host is not allowed") and getattr(self.execution_service, "_relay", None) is None:
+                # localhost or the local network: Forge's server can't (and must not) reach it; the user's helper can
+                self.needs_helper = True
+                host = urlparse(draft.url).hostname if "{{" not in (draft.url or "") else None
+                where = f"`{host}`" if host else "This URL"
+                return None, {
+                    "error": (f"NOT SENT. {where} is on the user's own computer or local network, which Forge's server cannot reach. "
+                              "The Forge local helper sends such requests from the user's machine; it is not running. "
+                              "Tell the user plainly the request was not sent and to start the helper (a Set up helper button is shown), then try again."),
+                    "error_type": "NeedsLocalHelper", "not_sent": True,
+                }
             return None, {"error": str(exc) or type(exc).__name__, "error_type": type(exc).__name__}
         except Exception as exc:  # defensive: report, don't crash the agent
             logger.exception("Agent request execution failed")
@@ -401,7 +415,7 @@ class RequestAgent:
                 values.add(row.value or "")
         values |= {m.group(3) for m in _SECRET_QUERY.finditer(draft.url or "") if _is_secret_name(m.group(2))}
         try:
-            env = self.execution_service.environment_service.repository.get_active_by_user(user.id)
+            env = self.execution_service.environment_service.repository.get_active_by_user(user)
         except Exception:  # never let secret collection break a send
             env = None
         for name, raw in ((env.variables or {}).items() if env else []):
@@ -413,7 +427,7 @@ class RequestAgent:
         return {v for v in values if len(v) >= 6 and "{{" not in v}
 
     def _list_environment(self, user: User) -> dict[str, Any]:
-        env = self.execution_service.environment_service.repository.get_active_by_user(user.id)
+        env = self.execution_service.environment_service.repository.get_active_by_user(user)
         if env is None:
             return {"environment": None, "variables": [], "note": "No active environment."}
         variables = []
@@ -427,15 +441,42 @@ class RequestAgent:
         q = query.lower().strip()
         matches = [
             {"name": r.name, "method": r.method, "url": r.url}
-            for r in self.execution_service.repository.list_by_user(user.id)
+            for r in self.execution_service.repository.list_by_user(user)
             if q in r.name.lower() or q in r.url.lower()
         ]
         return {"requests": matches[:10], "total": len(matches)}
 
     # ------------------------------------------------------------------ loop
 
+    def _workspace_note(self, user) -> str:
+        """One system line: which workspace this is, who is in it and what the user may do there."""
+        try:
+            from app.models.workspace import Workspace, WorkspaceMember
+            from app.models.user import User as UserRow
+            from app.services import workspace_access as access
+            ws_id = access.current_workspace_id(self.db, user)
+            ws = self.db.get(Workspace, ws_id)
+            role = access.current_role(self.db, user)
+            if ws is None or ws.is_personal:
+                return "Workspace: the user's personal workspace (only they can see it)."
+            rows = (self.db.query(UserRow.username, WorkspaceMember.role).join(WorkspaceMember, WorkspaceMember.user_id == UserRow.id)
+                    .filter(WorkspaceMember.workspace_id == ws.id).order_by(WorkspaceMember.joined_at).limit(30).all())
+            people = ", ".join(f"{name} ({r})" for name, r in rows)
+            rules = {
+                "admin": "They can change everything and manage members.",
+                "editor": "They can create, edit and delete collections, requests, environments and mocks, but not manage members.",
+                "viewer": ("They are a VIEWER: they can open, send and run requests, but cannot save changes. When you suggest a change or "
+                           "propose requests, say that saving needs edit access from a workspace admin (they can also save a copy to their personal workspace)."),
+            }[role if role in ("admin", "editor", "viewer") else "editor"]
+            return f"Workspace: team workspace \"{ws.name}\". The user's role: {role}. {rules} Members: {people}."
+        except Exception:  # never let context lookup break an answer
+            return ""
+
     async def run(self, user: User, payload: AIAgentRunRequest) -> AIAgentRunResponse:
         messages = self._initial_messages(payload)
+        note = self._workspace_note(user)
+        if note:
+            messages.insert(1, {"role": "system", "content": note})
         state = RunState()
         final: dict[str, Any] | None = None
         provider_error: str | None = None
@@ -567,7 +608,7 @@ class RequestAgent:
         source: ExecutionResponse | AgentLastResponse | None = state.last_execution or payload.last_response
         if source is None or source.status_code is None:
             return {"error": "There is no response to test yet. Send the request first."}
-        env = self.execution_service._get_active_environment(user.id)
+        env = self.execution_service._get_active_environment(user)
         draft = payload.draft
         result = await run_script_async(
             "test", script,
@@ -602,7 +643,7 @@ class RequestAgent:
             return False
         if not self._carries_secrets(user, draft):
             return False
-        saved_hosts = {_host_of(r.url) for r in self.execution_service.repository.list_by_user(user.id)}
+        saved_hosts = {_host_of(r.url) for r in self.execution_service.repository.list_by_user(user)}
         if target in saved_hosts:
             return False
         confirmed = payload.confirmed_request
@@ -621,7 +662,7 @@ class RequestAgent:
         if not names:
             return False
         try:
-            env = self.execution_service.environment_service.repository.get_active_by_user(user.id)
+            env = self.execution_service.environment_service.repository.get_active_by_user(user)
         except Exception:
             env = None
         variables = (env.variables or {}) if env else {}
@@ -733,7 +774,8 @@ class RequestAgent:
             points = [AgentPoint(kind="warning", text=provider_error or "The agent ran out of steps before answering. Try a more specific question.")]
             if execution is not None:
                 points.insert(0, AgentPoint(kind="insight", text=f"The request was sent and returned {execution.status_code}. See the response pane."))
-            return AIAgentRunResponse(reply=title, verdict=verdict, title=title, points=points, status_code=status_code, steps=steps, execution=execution)
+            return AIAgentRunResponse(reply=title, verdict=verdict, title=title, points=points, status_code=status_code, steps=steps, execution=execution,
+                                      needs_helper=self.needs_helper)
 
         points: list[AgentPoint] = []
         raw_points = final.get("points") or []
@@ -789,6 +831,7 @@ class RequestAgent:
             suggested_request=suggested,
             proposed_requests=proposed[:20],
             proposed_collection=str(collection).strip()[:120] if collection and proposed else None,
+            needs_helper=self.needs_helper,
         )
 
 

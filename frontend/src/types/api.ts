@@ -61,6 +61,10 @@ export type RequestItem = {
   position?: number | null
   folder_id?: string | null
   created_at?: string
+  updated_at?: string
+  /** who made it and who changed it last (shown in team workspaces) */
+  user_id?: string
+  updated_by?: string | null
   environment_id?: string | null
   body?: string | null
   body_type?: BodyType
@@ -214,6 +218,8 @@ export type AgentResult = {
   proposed_requests: AgentProposedRequest[]
   proposed_collection: string | null
   conversation_id?: string | null
+  /** a request to localhost / the local network was not sent: the Forge local helper is needed */
+  needs_helper?: boolean
 }
 export type ForgeConversation = { id: string; title: string | null; agent_type: string; created_at: string; updated_at: string }
 export type ForgeStoredMessage = { id: string; role: string; content: string; created_at: string; metadata?: { result?: AgentResult; prompt?: string } | null }
@@ -251,3 +257,13 @@ export type MockSummary = {
 export type MockEndpoint = { request_id: string; request_name: string; method: string; path: string; examples: { id: string; name: string; status_code: number | null; path: string }[] }
 export type MockCall = { at: string; method: string; path: string; status: number; example: string | null; example_id: string | null; ms: number }
 export type MockDetail = MockSummary & { endpoints: MockEndpoint[]; requests_without_examples: number; calls: MockCall[] }
+
+// ------------------------------------------------------------------ workspaces and teams
+export type WorkspaceRole = 'admin' | 'editor' | 'viewer'
+export type WorkspaceSummary = { id: string; name: string; description: string | null; is_personal: boolean; role: WorkspaceRole; member_count: number; created_at: string }
+export type WorkspaceMember = { user_id: string; username: string; email: string; role: WorkspaceRole; joined_at: string; is_you: boolean }
+export type WorkspaceInvite = { id: string; email: string; role: WorkspaceRole; invited_by: string | null; created_at: string; expires_at: string; expired: boolean }
+export type WorkspaceDetail = WorkspaceSummary & { members: WorkspaceMember[]; invites: WorkspaceInvite[]; counts: Record<string, number> }
+export type WorkspaceActivity = { id: string; user_id: string | null; username: string | null; action: string; target_type: string; target_id: string | null; target_name: string; detail: string | null; created_at: string }
+export type MyInvite = { id: string; workspace_id: string; workspace_name: string; role: WorkspaceRole; invited_by: string | null; created_at: string; expires_at: string }
+export type InvitePreview = { workspace_name: string; role: WorkspaceRole; invited_by: string | null; email: string; email_matches: boolean; already_member: boolean }

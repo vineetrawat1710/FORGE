@@ -1,13 +1,16 @@
 import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { GlobalsCard } from './GlobalsCard'
-import { Plus, Trash2, Edit2, Search, Check, MoreVertical, Filter, Eye, EyeOff, Lock, Upload, Download } from 'lucide-react'
+import { Plus, Trash2, Edit2, Search, Check, MoreVertical, Filter, Eye, EyeOff, Lock, Upload, Download, ArrowRightLeft, Copy } from 'lucide-react'
 import { confirmDialog } from './ConfirmDialog'
 import type { EnvironmentSummary, EnvironmentDetail, EnvironmentVariable } from '../../types/api'
 import { api } from '../../api'
+import { useOptionalWorkspace } from '../../workspaces'
 
 type EnvironmentPanelProps = {
   environments: EnvironmentSummary[]
   onRefresh: () => void
+  /** Move or copy an environment to another workspace */
+  onMove?: (item: { id: string; name: string }, mode: 'move' | 'copy') => void
 }
 
 const ENV_COLORS: Record<string, string> = {
@@ -26,7 +29,9 @@ function getEnvColor(name: string) {
   return '#94a3b8'
 }
 
-export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelProps) {
+export function EnvironmentPanel({ environments, onRefresh, onMove }: EnvironmentPanelProps) {
+  const team = useOptionalWorkspace()
+  const canMove = !!onMove && (team?.workspaces.length || 0) > 1
   const [selectedId, setSelectedId] = useState<string | null>((environments.find(e => e.is_active) || environments[0])?.id || null)
   // Like Postman: always show one. When none is picked (the list loaded late, or the open one was deleted), open the active one, else the first.
   useEffect(() => {
@@ -520,6 +525,12 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                       >
                         <Download size={14} /> Export
                       </button>
+                      {canMove && team?.canEdit && <button style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500, color: 'var(--bright)' }} onClick={() => onMove!({ id: selectedEnv.id, name: selectedEnv.name }, 'move')} title="Move it to another workspace">
+                        <ArrowRightLeft size={14} /> Move to…
+                      </button>}
+                      {canMove && <button style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500, color: 'var(--bright)' }} onClick={() => onMove!({ id: selectedEnv.id, name: selectedEnv.name }, 'copy')} title="Copy it to another workspace">
+                        <Copy size={14} /> Copy to…
+                      </button>}
                       <button 
                         style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid color-mix(in srgb, #dc2626 35%, var(--border))', color: '#dc2626', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500 }}
                         onClick={handleDelete}

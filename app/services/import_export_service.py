@@ -21,12 +21,15 @@ from app.models.user import User
 from app.schemas.import_export import ImportSummary, PostmanPreviewResponse
 from app.schemas.request import RequestAuthorizationBase, RequestCreate, RequestHeaderBase, RequestQueryParameterBase
 from app.services.collection_service import CollectionService
+from app.services import workspace_access as access
 from app.utils.curl_parser import parse_curl_command
 from app.utils.openapi_parser import parse_openapi_document
 from app.utils.postman_parser import parse_postman_collection
 
 
 class ImportExportService:
+    _import_ws = None
+
     def __init__(self, db: Session):
         self.db = db
         self.collection_service = CollectionService(db)
@@ -68,7 +71,7 @@ class ImportExportService:
     def _apply_collection_settings(self, user: User, collection_id: UUID, parsed) -> None:
         """A new collection keeps its collection-level auth and variables (from Postman or an OpenAPI spec)."""
         collection = self.db.get(Collection, collection_id)
-        if collection is None or collection.user_id != user.id:
+        if not access.can_edit(self.db, user, collection):
             return
         auth = auth_from_postman(parsed.auth) if parsed.auth else None
         if auth is not None and auth.type not in (AuthorizationType.NONE, AuthorizationType.INHERIT):
@@ -98,7 +101,7 @@ class ImportExportService:
             text = (parsed.description or "").strip()
             folder = Folder(
                 created_at=start + timedelta(milliseconds=index),
-                user_id=user.id, collection_id=collection_id,
+                user_id=user.id, workspace_id=self._import_ws, collection_id=collection_id,
                 parent_id=ids.get(parsed.parent) if parsed.parent else None,
                 name=(parsed.name or "Folder").strip()[:120] or "Folder",
                 description=(text if len(text) <= 255 else text[:254].rstrip() + "…") or None,
@@ -115,17 +118,20 @@ class ImportExportService:
         self, user: User, collection_name: str, description: str | None, requests: list[RequestCreate], collection_id: UUID | None = None,
         folders=None,
     ) -> UUID:
+        from app.core.exceptions import CollectionNotFoundError
         if collection_id:
-            collection = self.collection_service.get(user, collection_id)
+            collection = access.check_edit(self.db, user, self.db.get(Collection, collection_id), CollectionNotFoundError("Collection not found."))
+            self._import_ws = collection.workspace_id or access.current_workspace_id(self.db, user)
         else:
+            self._import_ws = access.check_can_create(self.db, user)
             base_name = collection_name
             name = base_name
             counter = 2
-            while self.db.query(Collection).filter(Collection.user_id == user.id, Collection.name == name).first():
+            while self.db.query(Collection).filter(Collection.workspace_id == self._import_ws, Collection.name == name).first():
                 name = f"{base_name} {counter}"
                 counter += 1
             text = (description or "").strip()  # the column keeps 255 characters (long spec descriptions are common)
-            collection = Collection(user_id=user.id, name=name[:120], description=(text if len(text) <= 255 else text[:254].rstrip() + "…") or None, is_favorite=False)
+            collection = Collection(user_id=user.id, workspace_id=self._import_ws, updated_by=user.id, name=name[:120], description=(text if len(text) <= 255 else text[:254].rstrip() + "…") or None, is_favorite=False)
             self.db.add(collection)
             self.db.flush()
         folder_ids = self._create_folders(user, collection.id, folders)
@@ -136,6 +142,7 @@ class ImportExportService:
             request = Request(
                 created_at=start + timedelta(milliseconds=index),
                 user_id=user.id,
+                workspace_id=self._import_ws,
                 collection_id=collection.id,
                 folder_id=folder_ids.get(folder_key) if folder_key else None,
                 environment_id=payload.environment_id,
@@ -170,8 +177,11 @@ class ImportExportService:
                 auth = RequestAuthorization(request_id=request.id, **auth_values(payload.authorization))
                 self.db.add(auth)
             for example in self._pending_examples.pop(id(payload), (None, []))[1]:
-                self.db.add(RequestExample(request_id=request.id, user_id=user.id, **example))
+                self.db.add(RequestExample(request_id=request.id, user_id=user.id, workspace_id=self._import_ws, **example))
         self.db.commit()
+        if not collection_id:
+            if not getattr(self, "quiet", False):
+                access.log(self.db, user, self._import_ws, "created", "collection", collection.name, collection.id, f"imported, {len(requests)} request(s)")
         return collection.id
 
     def import_postman_preview(self, user: User, content: str) -> PostmanPreviewResponse:
@@ -241,8 +251,12 @@ class ImportExportService:
     def import_curl(self, user: User, content: str, collection_id: UUID | None = None) -> ImportSummary:
         parsed = parse_curl_command(content)
         payload = self._build_request(user, collection_id, parsed)
+        from app.services.request_service import RequestService
+        workspace_id = RequestService(self.db)._workspace_for(user, payload.collection_id)
         request = Request(
             user_id=user.id,
+            workspace_id=workspace_id,
+            updated_by=user.id,
             collection_id=payload.collection_id,
             environment_id=payload.environment_id,
             name=payload.name,
@@ -270,10 +284,10 @@ class ImportExportService:
 
     def export_postman(self, user: User, collection_id: UUID) -> dict:
         collection = self.collection_service.get(user, collection_id)
-        requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).order_by(Request.created_at.asc()).all()
+        requests = self.db.query(Request).filter(Request.collection_id == collection_id).order_by(Request.created_at.asc()).all()
         from app.models.folder import Folder
         from app.services.folder_service import order_key
-        folders = sorted(self.db.query(Folder).filter(Folder.collection_id == collection_id, Folder.user_id == user.id).all(), key=order_key)
+        folders = sorted(self.db.query(Folder).filter(Folder.collection_id == collection_id).all(), key=order_key)
         known = {f.id for f in folders}
         loose: dict = {}  # folder id (None = top) -> request items, in sidebar order
         for request in requests:
@@ -354,7 +368,7 @@ class ImportExportService:
 
     def export_openapi(self, user: User, collection_id: UUID) -> dict:
         collection = self.collection_service.get(user, collection_id)
-        requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).all()
+        requests = self.db.query(Request).filter(Request.collection_id == collection_id).all()
         paths: dict[str, dict[str, object]] = {}
         from app.models.folder import Folder
         from app.services.folder_service import folder_chain
@@ -390,8 +404,8 @@ class ImportExportService:
         request = self.db.query(Request).filter(Request.id == request_id).one_or_none()
         if request is None:
             raise ExportError("Request not found.")
-        if request.user_id != user.id:
-            raise ExportError("You do not own this request.")
+        if not access.can_read(self.db, user, request):
+            raise ExportError("Request not found.")
         q = shlex.quote
         parts = ["curl", q(request.url), "-X", request.method]
         for header in request.headers:
@@ -506,7 +520,8 @@ def import_postman_environment(db: Session, user: User, content: str) -> ImportS
         raise ImportValidationError("That is not a Postman environment file (it needs a \"values\" list).")
     base = str(doc.get("name") or "Imported environment").strip()[:90] or "Imported environment"
     name, n = base, 2
-    while db.query(Environment).filter(Environment.user_id == user.id, Environment.name == name).first():
+    workspace_id = access.check_can_create(db, user)
+    while db.query(Environment).filter(Environment.workspace_id == workspace_id, Environment.name == name).first():
         name, n = f"{base} {n}", n + 1
     variables: dict[str, dict[str, object]] = {}
     skipped = 0
@@ -532,11 +547,9 @@ def export_postman_environment(db: Session, user: User, environment_id: UUID, in
     """An environment -> Postman's environment file. Secret values are left empty unless asked for."""
     from app.core.exceptions import EnvironmentAccessDeniedError, EnvironmentNotFoundError
     from app.models.environment import Environment
-    env = db.get(Environment, environment_id)
-    if env is None:
-        raise EnvironmentNotFoundError("Environment not found.")
-    if env.user_id != user.id:
-        raise EnvironmentAccessDeniedError("You do not own this environment.")
+    env = access.check_read(db, user, db.get(Environment, environment_id), EnvironmentNotFoundError("Environment not found."))
+    if include_secrets and not access.can_edit(db, user, env):
+        include_secrets = False  # viewers never get secret values
     values = []
     for key, meta in (env.variables or {}).items():
         meta = meta if isinstance(meta, dict) else {"value": meta}

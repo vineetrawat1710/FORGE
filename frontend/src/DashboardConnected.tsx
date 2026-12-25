@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Eye } from 'lucide-react'
 import { applyFixes, type DiagnosisFix } from './components/dashboard/Diagnosis'
 import { RequestAgentPanel } from './components/dashboard/AIAssistantPanel'
 import { CookiesHost } from './components/dashboard/CookiesModal'
@@ -19,13 +20,15 @@ import { getPrefs, usePrefs } from './prefs'
 import { useDirtyState, useSaveShortcut } from './hooks/useDirtyState'
 import { useRequestEditorState } from './hooks/useRequestEditorState'
 import { useWorkspaceData } from './hooks/useWorkspaceData'
-import { api } from './api'
+import { api, setCurrentWorkspaceId } from './api'
+import { CreateWorkspaceDialog, InviteBanner, InviteDialog, JoinFromLink, MoveToWorkspaceDialog, NoticeHost, WorkspaceProvider, notify, personalWorkspaceId, takeOpenInviteFlag, useWorkspaceState } from './workspaces'
+import { WorkspaceSettingsPanel } from './components/dashboard/WorkspaceSettingsPanel'
 import { executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from './utils/requestSerialization'
 import type { AgentChatMessage, AgentSuggestedRequest, RequestDraft, RequestItem, WrittenTest } from './types/api'
 import { testsToScript } from './components/dashboard/WriteTests'
 import type { BodyType, RequestRow } from './RequestEditor'
 
-export default function DashboardConnected() {
+export default function DashboardConnected({ onSwitchWorkspace = () => window.location.reload() }: { onSwitchWorkspace?: (id: string) => void } = {}) {
   const [activeNav, setActiveNav] = useState('Collections')
   const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(null)
   const [mockCollectionId, setMockCollectionId] = useState<string | null>(null)
@@ -46,6 +49,11 @@ export default function DashboardConnected() {
   const [runnerKey, setRunnerKey] = useState(0)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
+  const team = useWorkspaceState(onSwitchWorkspace)
+  const [createWorkspace, setCreateWorkspace] = useState<{ forInvite: boolean } | null>(null)
+  const [invitePeople, setInvitePeople] = useState(false)
+  const [moveDialog, setMoveDialog] = useState<{ kind: 'collection' | 'environment'; item: { id: string; name: string }; mode: 'move' | 'copy' } | null>(null)
+  useEffect(() => { if (team.current && !team.current.is_personal && takeOpenInviteFlag()) setInvitePeople(true) }, [team.current])
   const requestEditor = useRequestEditorState(workspace.load, workspace.setError)
   const dirty = useDirtyState(requestEditor.draft, requestEditor.savedFingerprint)
 
@@ -68,6 +76,7 @@ export default function DashboardConnected() {
   }, [canSend])
 
   const logout = useCallback(() => {
+    setCurrentWorkspaceId(null)
     localStorage.removeItem('api_studio_access_token')
     localStorage.removeItem('api_studio_refresh_token')
     window.location.reload()
@@ -86,6 +95,28 @@ export default function DashboardConnected() {
     })
     if (ok) logout()
   }, [logout, requestEditor.tabs])
+
+  /** Open another workspace. Unsaved tabs belong to this one, so ask first when there are any. */
+  const pickWorkspace = useCallback(async (id: string, then?: 'invite') => {
+    const unsaved = requestEditor.tabs.filter(t => fingerprint(t.draft) !== t.savedFingerprint).length
+    if (unsaved) {
+      const target = team.workspaces.find(w => w.id === id)?.name || 'the new workspace'
+      const ok = await confirmDialog({ title: `Switch to ${target}?`, message: `You have ${unsaved} tab${unsaved === 1 ? '' : 's'} with unsaved changes. They will be closed.`, confirmLabel: 'Switch', danger: true })
+      if (!ok) return
+    }
+    team.switchTo(id, then)
+  }, [requestEditor.tabs, team])
+
+  const byline = useMemo(() => {
+    const active = requestEditor.active
+    if (!team.isTeam || !active) return null
+    const item = workspace.requests.find(r => r.id === active.id) || active
+    const creator = team.nameOf(item.user_id)
+    const editor = team.nameOf(item.updated_by || item.user_id)
+    const edited = item.updated_at && item.created_at && new Date(item.updated_at).getTime() - new Date(item.created_at).getTime() > 60000
+    const parts = [creator ? `Created by ${creator}` : null, edited && editor ? `edited by ${editor} ${timeAgo(item.updated_at!)}` : null].filter(Boolean)
+    return parts.length ? parts.join(' · ') : null
+  }, [requestEditor.active, workspace.requests, team])
 
   /** Ask the request agent. It sees the editor's current draft and response, may send requests
    *  itself, and answers with typed points. A response it gets is also shown in the response pane. */
@@ -334,8 +365,10 @@ export default function DashboardConnected() {
     }
   }, [workspace, requestEditor])
 
-  return <div className={`app-shell workspace-app ${lightTheme ? 'light-theme' : ''}`}>
+  const banner = team.invites.length > 0 || !team.canEdit
+  return <WorkspaceProvider value={team}><div className={`app-shell workspace-app ${lightTheme ? 'light-theme' : ''} ${banner ? 'has-ws-banner' : ''}`}>
     <ConfirmHost />
+    <NoticeHost />
     <TopNavigation
       lightTheme={lightTheme}
       aiOpen={aiOpen}
@@ -358,7 +391,12 @@ export default function DashboardConnected() {
       onToggleTheme={() => setLightTheme(value => !value)}
       onToggleAI={() => setAiOpen(value => !value)}
       onLogout={confirmLogout}
+      onPickWorkspace={id => void pickWorkspace(id)}
+      onCreateWorkspace={forInvite => setCreateWorkspace({ forInvite })}
+      onInvitePeople={() => setInvitePeople(true)}
     />
+    <InviteBanner invites={team.invites} onJoined={ws => void pickWorkspace(ws.id)} onChanged={() => void team.reload()} />
+    {!team.canEdit && <div className="ws-banner ws-viewer" role="status"><Eye size={15} /><span>You’re a <b>viewer</b> in {team.current?.name}: you can open, send and run requests, but not change them. Save copies to your personal workspace, or ask an admin for edit access.</span></div>}
     <div className="workspace">
       <WorkspaceSidebar
         activeNav={activeNav}
@@ -390,6 +428,7 @@ export default function DashboardConnected() {
         onRunFolder={(collectionId, folderId) => { setRunnerCollectionId(collectionId); setRunnerFolderId(folderId); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
         onOpenFolderSettings={setFolderSettingsId}
         onRequestsChanged={requestEditor.syncRequests}
+        onMoveCollection={(id, name, mode) => setMoveDialog({ kind: 'collection', item: { id, name }, mode })}
         onMockCollection={id => { setMockCollectionId(id); setActiveNav('Mocks'); setActiveHistoryId(null) }}
       />
       {activeNav === 'AI Assistant' ? (
@@ -423,8 +462,10 @@ export default function DashboardConnected() {
         />
       ) : activeNav === 'Settings' ? (
         <SettingsPanel key={settingsSection.at} initialSection={settingsSection.key} collections={workspace.collections} onRefresh={workspace.load} onLogout={confirmLogout} onAccountDeleted={logout} />
+      ) : activeNav === 'Workspace' ? (
+        <WorkspaceSettingsPanel key={team.current?.id} onLeft={() => team.switchTo(personalWorkspaceId())} />
       ) : activeNav === 'Environments' ? (
-        <EnvironmentPanel environments={workspace.environments} onRefresh={workspace.load} />
+        <EnvironmentPanel environments={workspace.environments} onRefresh={workspace.load} onMove={(item, mode) => setMoveDialog({ kind: 'environment', item, mode })} />
       ) : activeHistoryId ? (
         <ExecutionDetailView 
           historyId={activeHistoryId}
@@ -467,6 +508,7 @@ export default function DashboardConnected() {
         onShowBuilder={() => setActiveNav('Collections')}
         onOpenRequest={requestEditor.openRequest}
         onSave={requestEditor.save}
+        byline={byline}
         onSend={requestEditor.execute}
         onAskAI={() => askAI('Send this request and explain the result.')}
         onAskAIPrompt={prompt => askAI(prompt)}
@@ -527,5 +569,18 @@ export default function DashboardConnected() {
         onSaved={workspace.load}
       />
     )}
-  </div>
+    {createWorkspace && <CreateWorkspaceDialog forInvite={createWorkspace.forInvite} onClose={() => setCreateWorkspace(null)}
+      onCreated={ws => { setCreateWorkspace(null); void pickWorkspace(ws.id, createWorkspace.forInvite ? 'invite' : undefined) }} />}
+    {invitePeople && team.current && !team.current.is_personal && <InviteDialog workspace={team.current} onClose={() => setInvitePeople(false)} />}
+    {moveDialog && <MoveToWorkspaceDialog {...moveDialog} onClose={() => setMoveDialog(null)} onDone={text => { setMoveDialog(null); notify(text); void workspace.load(); void team.reload() }} />}
+    <JoinFromLink onJoined={ws => void pickWorkspace(ws.id)} />
+  </div></WorkspaceProvider>
+}
+
+function timeAgo(iso: string) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
+  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min ago`
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  if (s < 86400 * 30) return `${Math.floor(s / 86400)} d ago`
+  return `on ${new Date(iso).toLocaleDateString()}`
 }

@@ -6,6 +6,7 @@ from app.models.ai import AIConversation, AIMessage
 from app.models.mock import MockServer
 from app.models.user_identity import UserIdentity
 from app.models.folder import Folder
+from app.models.workspace import Workspace, WorkspaceActivity, WorkspaceInvite, WorkspaceMember
 
 __all__ = [
     "User",
@@ -23,4 +24,8 @@ __all__ = [
     "MockServer",
     "UserIdentity",
     "Folder",
+    "Workspace",
+    "WorkspaceMember",
+    "WorkspaceInvite",
+    "WorkspaceActivity",
 ]

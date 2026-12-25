@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from typing import List
 
@@ -67,12 +67,55 @@ def chat(payload: AIChatRequest, current_user: UserResponse = Depends(get_curren
         logger.error(f"AI Chat request failed for user {current_user.id} after {duration:.2f}s: {str(e)}")
         raise e
 
+def _relay_stream(http_request: Request, current_user: UserResponse, work):
+    """Run an AI answer while hops to localhost / the local network go through the browser's Forge local helper
+    (the same NDJSON protocol as /requests/execute/stream: relay..., then result or error)."""
+    import asyncio
+    import json as _json
+    from fastapi.responses import StreamingResponse
+    from app.routers.request_router import _error_event
+    from app.services.local_relay import RelayContext
+
+    queue: asyncio.Queue = asyncio.Queue()
+    relay = RelayContext(current_user.id, queue.put)
+
+    async def run() -> None:
+        try:
+            result = await work(relay)
+            await queue.put({"type": "result", "data": result.model_dump(mode="json")})
+        except Exception as exc:  # noqa: BLE001 - answered like the normal endpoint would
+            await queue.put(await _error_event(http_request, exc))
+        finally:
+            await queue.put(None)
+
+    async def stream():
+        task = asyncio.create_task(run())
+        try:
+            while (event := await queue.get()) is not None:
+                yield _json.dumps(event, default=str) + "\n"
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+@router.post("/agent/stream", summary="Request agent with the local helper (streams NDJSON)")
+async def run_request_agent_with_helper(payload: AIAgentRunRequest, http_request: Request, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_rate_limit(str(current_user.id))
+    return _relay_stream(http_request, current_user, lambda relay: _request_agent(payload, current_user, db, relay))
+
+
 @router.post("/agent", response_model=AIAgentRunResponse)
 async def run_request_agent(payload: AIAgentRunRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
     """Request agent: sends real requests with the user's editor state and answers in typed points."""
     check_rate_limit(str(current_user.id))
+    return await _request_agent(payload, current_user, db)
+
+
+async def _request_agent(payload: AIAgentRunRequest, current_user: UserResponse, db: Session, relay=None) -> AIAgentRunResponse:
     try:
-        agent = RequestAgent(db)
+        agent = RequestAgent(db, relay=relay)
     except ValueError as exc:  # e.g. GROQ_API_KEY missing
         raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
     started = time.time()
@@ -81,12 +124,22 @@ async def run_request_agent(payload: AIAgentRunRequest, current_user: UserRespon
     return result
 
 
+@router.post("/workspace-agent/stream", summary="Workspace agent with the local helper (streams NDJSON)")
+async def run_workspace_agent_with_helper(payload: AIWorkspaceAgentRequest, http_request: Request, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    check_rate_limit(str(current_user.id))
+    return _relay_stream(http_request, current_user, lambda relay: _workspace_agent(payload, current_user, db, relay))
+
+
 @router.post("/workspace-agent", response_model=AIAgentRunResponse)
 async def run_workspace_agent(payload: AIWorkspaceAgentRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
     """Forge AI page: workspace-wide agent over real collections/requests/history. Persists the chat."""
     check_rate_limit(str(current_user.id))
+    return await _workspace_agent(payload, current_user, db)
+
+
+async def _workspace_agent(payload: AIWorkspaceAgentRequest, current_user: UserResponse, db: Session, relay=None) -> AIAgentRunResponse:
     try:
-        agent = WorkspaceAgent(db)
+        agent = WorkspaceAgent(db, relay=relay)
     except ValueError as exc:
         raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
     service = AIService(db)
@@ -177,12 +230,13 @@ async def diagnose_failure(payload: AIDiagnoseRequest, current_user: UserRespons
     check_rate_limit(str(current_user.id))
     draft = payload.request
     ex = ExecutionService(db)
-    env = ex._get_active_environment(current_user.id)
+    env = ex._get_active_environment(current_user)
     collection_id = draft.collection_id
     if collection_id is None and draft.request_id is not None:
         from app.models.request import Request as _Request
         saved = db.get(_Request, draft.request_id)
-        if saved is not None and saved.user_id == current_user.id:
+        from app.services import workspace_access as _access
+        if _access.can_read(db, current_user, saved):
             collection_id = saved.collection_id
     collection = ex._collection_for(type("R", (), {"collection_id": collection_id})(), current_user)
     owner = db.get(User, current_user.id)

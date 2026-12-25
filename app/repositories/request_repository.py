@@ -46,8 +46,11 @@ class RequestRepository:
         self.db.commit()
         return count
 
-    def list_by_user(self, user_id: UUID) -> list[Request]:
-        stmt = select(Request).where(Request.user_id == user_id).order_by(Request.created_at.desc())
+    def list_by_user(self, user) -> list[Request]:
+        """Requests of the current workspace (`user` may be a bare id: their personal workspace)."""
+        from app.services import workspace_access as access
+        user = access.as_user(user)
+        stmt = select(Request).where(access.in_current(self.db, user, Request)).order_by(Request.created_at.desc())
         return list(self.db.execute(stmt).scalars())
 
     def delete(self, request: Request) -> None:

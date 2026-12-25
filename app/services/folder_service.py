@@ -10,6 +10,7 @@ from app.models.collection import Collection
 from app.models.folder import Folder
 from app.models.request import AuthorizationType, Request
 from app.schemas.folder import MAX_DEPTH, FolderCreate, FolderResponse, FolderUpdate
+from app.services import workspace_access as access
 
 
 class FolderService:
@@ -17,19 +18,14 @@ class FolderService:
         self.db = db
 
     # ---------------------------------------------------------------- lookups
-    def _collection(self, user, collection_id: UUID) -> Collection:
-        collection = self.db.get(Collection, collection_id)
-        if collection is None:
-            raise CollectionNotFoundError("Collection not found.")
-        if collection.user_id != user.id:
-            raise CollectionAccessDeniedError("You do not own this collection.")
-        return collection
+    def _collection(self, user, collection_id: UUID, edit: bool = True) -> Collection:
+        """A collection in one of the user's workspaces (editable unless edit=False)."""
+        check = access.check_edit if edit else access.check_read
+        return check(self.db, user, self.db.get(Collection, collection_id), CollectionNotFoundError("Collection not found."))
 
-    def get_owned(self, user, folder_id: UUID) -> Folder:
-        folder = self.db.get(Folder, folder_id)
-        if folder is None or folder.user_id != user.id:
-            raise FolderNotFoundError("Folder not found.")
-        return folder
+    def get_owned(self, user, folder_id: UUID, edit: bool = True) -> Folder:
+        check = access.check_edit if edit else access.check_read
+        return check(self.db, user, self.db.get(Folder, folder_id), FolderNotFoundError("Folder not found."))
 
     def _children(self, folder_id: UUID) -> list[Folder]:
         return self.db.query(Folder).filter(Folder.parent_id == folder_id).all()
@@ -64,13 +60,13 @@ class FolderService:
 
     # ---------------------------------------------------------------- CRUD
     def list(self, user, collection_id: UUID | None = None) -> list[FolderResponse]:
-        q = self.db.query(Folder).filter(Folder.user_id == user.id)
+        q = self.db.query(Folder).filter(access.in_current(self.db, user, Folder))
         if collection_id is not None:
             q = q.filter(Folder.collection_id == collection_id)
         return [FolderResponse.model_validate(f) for f in q.order_by(Folder.created_at.asc()).all()]
 
     def create(self, user, payload: FolderCreate) -> FolderResponse:
-        self._collection(user, payload.collection_id)
+        collection = self._collection(user, payload.collection_id)
         parent = None
         if payload.parent_id is not None:
             parent = self.get_owned(user, payload.parent_id)
@@ -78,10 +74,11 @@ class FolderService:
                 raise FolderRuleError("The parent folder is in another collection.")
             if self.depth(parent) >= MAX_DEPTH:
                 raise FolderRuleError(f"Folders can be nested {MAX_DEPTH} levels deep.")
-        folder = Folder(user_id=user.id, collection_id=payload.collection_id, parent_id=payload.parent_id, name=payload.name, description=payload.description)
+        folder = Folder(user_id=user.id, workspace_id=collection.workspace_id, collection_id=payload.collection_id, parent_id=payload.parent_id, name=payload.name, description=payload.description)
         self.db.add(folder)
         self.db.commit()
         self.db.refresh(folder)
+        access.log(self.db, user, folder.workspace_id, "created", "folder", folder.name, folder.id, f"in {collection.name}")
         return FolderResponse.model_validate(folder)
 
     def update(self, user, folder_id: UUID, payload: FolderUpdate) -> FolderResponse:
@@ -99,12 +96,13 @@ class FolderService:
             self._move(user, folder, data.get("parent_id", folder.parent_id), data.get("collection_id"))
         self.db.commit()
         self.db.refresh(folder)
+        access.log(self.db, user, folder.workspace_id, "updated", "folder", folder.name, folder.id)
         return FolderResponse.model_validate(folder)
 
     def _move(self, user, folder: Folder, parent_id: UUID | None, collection_id: UUID | None) -> None:
         parent = self.get_owned(user, parent_id) if parent_id else None
         target_collection = parent.collection_id if parent else (collection_id or folder.collection_id)
-        self._collection(user, target_collection)
+        target = self._collection(user, target_collection)
         if collection_id and parent and parent.collection_id != collection_id:
             raise FolderRuleError("The parent folder is in another collection.")
         moving = self.subtree(folder)
@@ -117,7 +115,9 @@ class FolderService:
             ids = [f.id for f in moving]
             for f in moving:
                 f.collection_id = target_collection
-            self.db.query(Request).filter(Request.folder_id.in_(ids)).update({Request.collection_id: target_collection}, synchronize_session=False)
+                f.workspace_id = target.workspace_id
+            self.db.query(Request).filter(Request.folder_id.in_(ids)).update(
+                {Request.collection_id: target_collection, Request.workspace_id: target.workspace_id}, synchronize_session=False)
 
     def place(self, user, folder_id: UUID, collection_id: UUID, parent_id: UUID | None, before_id: UUID | None) -> FolderResponse:
         """Drag and drop: move the folder under `parent_id` (None = top of the collection), just before `before_id`."""
@@ -134,14 +134,14 @@ class FolderService:
     def place_request(self, user, request_id: UUID, collection_id: UUID, folder_id: UUID | None, before_id: UUID | None) -> None:
         """Drag and drop a request: into a collection or folder, just before `before_id` (None = last)."""
         from app.core.exceptions import RequestNotFoundError
-        request = self.db.get(Request, request_id)
-        if request is None or request.user_id != user.id:
-            raise RequestNotFoundError("Request not found.")
-        self._collection(user, collection_id)
+        request = access.check_edit(self.db, user, self.db.get(Request, request_id), RequestNotFoundError("Request not found."))
+        target = self._collection(user, collection_id)
         self.check_target(user, collection_id, folder_id)
         request.collection_id, request.folder_id = collection_id, folder_id
+        request.workspace_id = target.workspace_id or request.workspace_id
+        access.touched(user, request)
         self.db.flush()
-        q = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id)
+        q = self.db.query(Request).filter(Request.collection_id == collection_id)
         siblings = q.filter(Request.folder_id == folder_id).all() if folder_id else q.filter(Request.folder_id.is_(None)).all()
         renumber(siblings, request, before_id)
         self.db.commit()
@@ -151,7 +151,8 @@ class FolderService:
         folder = self.get_owned(user, folder_id)
         tree = self.subtree(folder)
         ids = [f.id for f in tree]
-        requests = self.db.query(Request).filter(Request.folder_id.in_(ids), Request.user_id == user.id).all()
+        requests = self.db.query(Request).filter(Request.folder_id.in_(ids)).all()
+        ws, name, fid = folder.workspace_id, folder.name, folder.id
         for request in requests:
             self.db.delete(request)  # ORM cascade removes headers, params, auth and examples
         self.db.flush()
@@ -159,6 +160,7 @@ class FolderService:
             self.db.delete(f)
             self.db.flush()
         self.db.commit()
+        access.log(self.db, user, ws, "deleted", "folder", name, fid, f"{len(requests)} request(s) with it" if requests else None)
         return len(requests)
 
 

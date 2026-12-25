@@ -55,11 +55,10 @@ class MockService:
 
     # ---------------------------------------------------------------- owner side
 
-    def _mock(self, user, mock_id: UUID) -> MockServer:
-        mock = self.db.get(MockServer, mock_id)
-        if mock is None or mock.user_id != user.id:
-            raise MockNotFoundError("Mock server not found.")
-        return mock
+    def _mock(self, user, mock_id: UUID, edit: bool = False) -> MockServer:
+        from app.services import workspace_access as access
+        check = access.check_edit if edit else access.check_read
+        return check(self.db, user, self.db.get(MockServer, mock_id), MockNotFoundError("Mock server not found."))
 
     def _summary(self, mock: MockServer, base_url: str, requests: list[Request] | None = None) -> dict:
         collection = self.db.get(Collection, mock.collection_id)
@@ -74,7 +73,8 @@ class MockService:
         )
 
     def list_all(self, user, base_url: str) -> list[MockResponse]:
-        mocks = self.db.query(MockServer).filter(MockServer.user_id == user.id).order_by(MockServer.created_at).all()
+        from app.services import workspace_access as access
+        mocks = self.db.query(MockServer).filter(access.in_current(self.db, user, MockServer)).order_by(MockServer.created_at).all()
         return [MockResponse(**self._summary(m, base_url)) for m in mocks]
 
     def detail(self, user, mock_id: UUID, base_url: str) -> MockDetail:
@@ -94,18 +94,22 @@ class MockService:
                           requests_without_examples=sum(1 for r in requests if not r.examples), calls=mock.call_log or [])
 
     def create(self, user, payload: MockCreate, base_url: str) -> MockDetail:
-        collection = CollectionService(self.db).get(user, payload.collection_id)  # 404 if not yours
-        if self.db.query(MockServer).filter(MockServer.user_id == user.id).count() >= MAX_MOCKS_PER_USER:
-            raise MockLimitError(f"You can have up to {MAX_MOCKS_PER_USER} mock servers. Delete one first.")
-        mock = MockServer(user_id=user.id, collection_id=collection.id, name=payload.name or f"{collection.name} mock",
+        from app.core.exceptions import CollectionNotFoundError
+        from app.services import workspace_access as access
+        collection = access.check_edit(self.db, user, self.db.get(Collection, payload.collection_id), CollectionNotFoundError("Collection not found."))
+        workspace_id = collection.workspace_id or access.current_workspace_id(self.db, user)
+        if self.db.query(MockServer).filter(MockServer.workspace_id == workspace_id).count() >= MAX_MOCKS_PER_USER:
+            raise MockLimitError(f"A workspace can have up to {MAX_MOCKS_PER_USER} mock servers. Delete one first.")
+        mock = MockServer(user_id=user.id, workspace_id=workspace_id, collection_id=collection.id, name=payload.name or f"{collection.name} mock",
                           delay_ms=payload.delay_ms, is_private=payload.is_private,
                           mock_key=new_mock_key() if payload.is_private else None)
         self.db.add(mock)
         self.db.commit()
+        access.log(self.db, user, workspace_id, "created", "mock", mock.name, mock.id)
         return self.detail(user, mock.id, base_url)
 
     def update(self, user, mock_id: UUID, payload: MockUpdate, base_url: str) -> MockDetail:
-        mock = self._mock(user, mock_id)
+        mock = self._mock(user, mock_id, edit=True)
         data = payload.model_dump(exclude_unset=True)
         for key in ("name", "delay_ms", "is_active", "is_private"):
             if data.get(key) is not None:
@@ -116,13 +120,17 @@ class MockService:
         return self.detail(user, mock.id, base_url)
 
     def clear_calls(self, user, mock_id: UUID) -> None:
-        mock = self._mock(user, mock_id)
+        mock = self._mock(user, mock_id, edit=True)
         mock.call_log = []
         self.db.commit()
 
     def delete(self, user, mock_id: UUID) -> None:
-        self.db.delete(self._mock(user, mock_id))
+        from app.services import workspace_access as access
+        mock = self._mock(user, mock_id, edit=True)
+        ws, name, mid = mock.workspace_id, mock.name, mock.id
+        self.db.delete(mock)
         self.db.commit()
+        access.log(self.db, user, ws, "deleted", "mock", name, mid)
 
     # ---------------------------------------------------------------- public side
 

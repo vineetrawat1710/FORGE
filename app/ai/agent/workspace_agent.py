@@ -35,6 +35,9 @@ Rules:
 - To check or test a whole collection ("run my Users API", "is everything passing?") use run_collection, then
   explain the problems it returns (failing requests and failed tests) with cause and fix.
 - Values shown as ***REDACTED*** are secrets you cannot see.
+- For questions about the team ("who changed X?", "who can edit?", "what changed today?") use workspace_members,
+  workspace_activity and request_history. Name people by username. You only see the current workspace: never guess
+  about other workspaces, other members' run history, cookies or secret values (you cannot see them).
 - When the user asks you to create/generate/design requests or a collection, put them in final_answer.proposed_requests
   (and proposed_collection for a new collection name). They are NOT saved until the user clicks; say that they can review and save them.
   Cover every operation asked for: for CRUD that is list, get one, create, update and delete, with a realistic JSON body
@@ -122,6 +125,15 @@ WORKSPACE_TOOLS: list[dict[str, Any]] = [
         ["test_script"],
     ),
     _fn("list_environment_variables", "List the active environment's variable names and non-secret values.", {}),
+    _fn("workspace_members", "The people in the current workspace, their roles (admin, editor, viewer) and the user's own role.", {}),
+    _fn(
+        "workspace_activity",
+        "Recent changes in the current team workspace: who created, edited, deleted or moved what, and who joined. Newest first.",
+        {"about": {"type": "string", "description": "Only changes to items whose name contains this."},
+         "person": {"type": "string", "description": "Only changes by this member (username)."},
+         "limit": {"type": "integer", "minimum": 1, "maximum": 50}},
+    ),
+    _fn("request_history", "Who created a saved request, who edited it last and when, and its recent changes.", {"request_id": {"type": "string"}}, ["request_id"]),
     _fn(
         "final_answer",
         "Give the final answer as a title plus typed points. Call exactly once, last.",
@@ -176,8 +188,8 @@ class WorkspaceAgent(RequestAgent):
     tools = WORKSPACE_TOOLS
     step_max_tokens = 2200  # proposals with request bodies need room
 
-    def __init__(self, db: Session, provider: Any | None = None, max_steps: int | None = None):
-        super().__init__(db, provider=provider, max_steps=max_steps or 6)
+    def __init__(self, db: Session, provider: Any | None = None, max_steps: int | None = None, relay: Any | None = None):
+        super().__init__(db, provider=provider, max_steps=max_steps or 6, relay=relay)
         self.collections = CollectionRepository(db)
 
     def _initial_messages(self, payload: AIAgentRunRequest) -> list[dict[str, Any]]:
@@ -190,10 +202,10 @@ class WorkspaceAgent(RequestAgent):
     # ------------------------------------------------------------------ data helpers
 
     def _requests(self, user: User) -> list[Request]:
-        return self.execution_service.repository.list_by_user(user.id)
+        return self.execution_service.repository.list_by_user(user)
 
     def _collection_names(self, user: User) -> dict[UUID, str]:
-        return {c.id: c.name for c in self.collections.list_by_user(user.id)}
+        return {c.id: c.name for c in self.collections.list_by_user(user)}
 
     def _runs(self, user: User, limit: int = 50) -> list[dict[str, Any]]:
         items, _ = self.execution_service.repository.list_global_history(user.id, limit=limit, offset=0)
@@ -228,7 +240,7 @@ class WorkspaceAgent(RequestAgent):
         except ValueError as exc:
             raise RequestNotFoundError("Unknown request id. Use list_requests to find ids.") from exc
         request = self.execution_service._load_request(rid)
-        self.execution_service._verify_owner(request, user.id)
+        self.execution_service._verify_owner(request, user)
         return request
 
     # ------------------------------------------------------------------ tools
@@ -280,19 +292,62 @@ class WorkspaceAgent(RequestAgent):
             "duration_ms": summary.duration_ms, "stopped_early": summary.stopped_early, "problems": problems[:15],
         }
 
+    def _team_tool(self, user: User, name: str, args: dict[str, Any], state: RunState) -> dict[str, Any]:
+        """Members, activity and request history of the CURRENT workspace only (never another one)."""
+        from app.models.workspace import Workspace
+        from app.services import workspace_access as access
+        from app.services.workspace_service import WorkspaceService
+        ws_id = access.current_workspace_id(self.db, user)
+        ws = self.db.get(Workspace, ws_id)
+        service = WorkspaceService(self.db)
+        if name == "workspace_members":
+            if ws is None or ws.is_personal:
+                state.steps.append(AgentStep(tool=name, summary="Checked the workspace: personal, only you"))
+                return {"workspace": "Personal workspace", "personal": True, "your_role": "owner", "members": [],
+                        "note": "Only the user can see this workspace. Team workspaces are created from the workspace menu."}
+            detail = service.detail(user, ws.id)
+            state.steps.append(AgentStep(tool=name, summary=f"Read the {len(detail.members)} members of {ws.name}"))
+            return {"workspace": ws.name, "personal": False, "your_role": detail.role,
+                    "members": [{"name": m.username, "role": m.role, "joined": _ago(m.joined_at), "is_you": m.is_you} for m in detail.members],
+                    "pending_invites": len(detail.invites) if detail.role == "admin" else None}
+        if ws is None or ws.is_personal:
+            return {"note": "This is the user's personal workspace: it keeps no activity feed (only team workspaces do)."}
+        if name == "workspace_activity":
+            about = str(args.get("about") or "").lower().strip()
+            who = str(args.get("person") or "").lower().strip()
+            rows = [a for a in service.activity(user, ws.id, 200)
+                    if (not about or about in a.target_name.lower()) and (not who or who in (a.username or "").lower())]
+            rows = rows[: max(1, min(int(args.get("limit") or 20), 50))]
+            state.steps.append(AgentStep(tool=name, summary=f"Read {len(rows)} recent changes in {ws.name}"))
+            return {"workspace": ws.name, "changes": [{"who": a.username or "a former member", "action": a.action, "what": a.target_type,
+                                                       "name": a.target_name, "detail": a.detail, "when": _ago(a.created_at)} for a in rows]}
+        try:
+            request = self._load_owned(user, args.get("request_id", ""))
+        except RequestNotFoundError as exc:
+            return {"error": str(exc)}
+        from app.models.user import User as UserRow
+        names = {u.id: u.username for u in self.db.query(UserRow).filter(UserRow.id.in_([i for i in (request.user_id, request.updated_by) if i])).all()}
+        changes = service.activity(user, ws.id, 20, target_id=str(request.id))
+        state.steps.append(AgentStep(tool=name, summary=f"Read the history of `{request.name}`"))
+        return {"request": request.name, "created_by": names.get(request.user_id, "a former member"), "created_at": _ago(request.created_at),
+                "last_edited_by": names.get(request.updated_by) if request.updated_by else names.get(request.user_id),
+                "last_edited_at": _ago(request.updated_at),
+                "changes": [{"who": a.username, "action": a.action, "detail": a.detail, "when": _ago(a.created_at)} for a in changes]}
+
     async def _handle_tool(self, user: User, payload: AIAgentRunRequest, name: str, args: dict[str, Any], state: RunState) -> dict[str, Any] | AIAgentRunResponse:
         if name == "workspace_overview":
             requests = self._requests(user)
             collections = self._collection_names(user)
             per_collection = Counter(r.collection_id for r in requests)
-            envs = self.execution_service.environment_service.repository.list_by_user(user.id)
+            envs = self.execution_service.environment_service.repository.list_by_user(user)
+            active_env = self.execution_service.environment_service.repository.get_active_by_user(user)
             runs = self._runs(user, 50)
             failing = [r for r in runs if not r["ok"]]
             result = {
                 "requests_total": len(requests),
                 "collections": [{"name": n, "requests": per_collection.get(cid, 0)} for cid, n in collections.items()],
                 "requests_without_collection": per_collection.get(None, 0),
-                "environments": [{"name": e.name, "active": e.is_active, "variables": len(e.variables or {})} for e in envs],
+                "environments": [{"name": e.name, "active": active_env is not None and e.id == active_env.id, "variables": len(e.variables or {})} for e in envs],
                 "recent_runs": {"count": len(runs), "failures": len(failing), "status_codes": dict(Counter(str(r["status_code"]) for r in runs))},
             }
             state.steps.append(AgentStep(tool=name, summary=f"Read workspace: {len(requests)} requests, {len(collections)} collections, {len(envs)} environments"))
@@ -351,7 +406,14 @@ class WorkspaceAgent(RequestAgent):
         if name in ("list_environment_variables", "run_tests"):
             return await super()._handle_tool(user, payload, name, args, state)
 
+        if name in ("workspace_members", "workspace_activity", "request_history"):
+            return self._team_tool(user, name, args, state)
+
         return {"error": f"Unknown tool {name}"}
+
+
+def _ago(when) -> str | None:
+    return when.isoformat() if when is not None else None
 
 
 __all__ = ["WorkspaceAgent", "draft_from_saved"]

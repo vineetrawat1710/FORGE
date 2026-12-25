@@ -24,7 +24,7 @@ class OAuthService:
 
     def _resolver(self, user, collection_id):
         ex = self.execution
-        env = ex._get_active_environment(user.id)
+        env = ex._get_active_environment(user)
         variables = env.variables if env else None
         collection = ex._collection_for(type("R", (), {"collection_id": collection_id})(), user)
         owner = self.db.get(User, user.id)

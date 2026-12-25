@@ -68,5 +68,6 @@ class FolderResponse(BaseModel):
     pre_request_script: str | None
     test_script: str | None
     position: float | None = None
+    workspace_id: UUID | None = None
     created_at: datetime
     updated_at: datetime

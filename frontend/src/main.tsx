@@ -2,6 +2,8 @@ import { useEffect, useState, type MouseEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Bot, ChevronDown, Clock3, Code2, Folder, History, Plus, Send, Settings, Sparkles, X, ArrowRight, Check, Upload, Terminal, ShieldCheck, Menu } from 'lucide-react'
 import DashboardConnected from './DashboardConnected'
+import { currentWorkspaceId } from './api'
+import { hasPendingInvite, rememberInviteFromUrl } from './workspaces'
 import { CALLBACK_PATH, runCallbackPage } from './oauthSignIn'
 import '../styles.css'
 import './landing.css'
@@ -72,7 +74,11 @@ function LegacyWorkspace() {
     </div></div>
 }
 
-const Workspace = DashboardConnected
+/** The dashboard for the current workspace. Switching workspaces opens it afresh (data, tabs, AI chat). */
+function Workspace() {
+  const [key, setKey] = useState(() => currentWorkspaceId() || 'default')
+  return <DashboardConnected key={key} onSwitchWorkspace={id => setKey(`${id}-${Date.now()}`)} />
+}
 
 function LegacyAuth({ mode, onBack, onSwitch, onSuccess }: { mode: 'login' | 'signup'; onBack: () => void; onSwitch: (mode: 'login' | 'signup') => void; onSuccess?: () => void }) {
   const signup = mode === 'signup'; const [email, setEmail] = useState(''); const [password, setPassword] = useState(''); const [username, setUsername] = useState(''); const [error, setError] = useState(''); const [loading, setLoading] = useState(false)
@@ -90,7 +96,8 @@ const loginError = returned.get('login_error') || ''
 if (loginTicket || loginError) history.replaceState(null, '', window.location.pathname)
 
 function App({ error = '' }: { error?: string }) {
-  const [page, setPage] = useState<Page>(error ? 'login' : 'site')
+  // an invite link opened while signed out: go straight to sign up / log in, then join
+  const [page, setPage] = useState<Page>(error ? 'login' : hasPendingInvite() && !localStorage.getItem('api_studio_access_token') ? 'signup' : 'site')
   const [route, setRoute] = useState<Route>(currentRoute())
   useEffect(() => {
     const sync = () => { setRoute(currentRoute()); setPage(p => (p === 'develop' ? p : 'site')) }
@@ -111,6 +118,7 @@ function App({ error = '' }: { error?: string }) {
   }
   return <><div className="develop-bar"><button className="brand" onClick={home}><span className="brand-mark">F</span><span>Forge</span><span className="brand-ai">AI</span></button><span className="develop-label">Develop</span><button className="quiet-button" onClick={home}>← Back to overview</button></div><Workspace /></>
 }
+rememberInviteFromUrl()
 if (window.location.pathname === CALLBACK_PATH) runCallbackPage(document.getElementById('root')!)  // OAuth sign-in popup: no app
 else if (loginTicket) {
   api.auth.exchange(loginTicket)

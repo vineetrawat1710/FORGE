@@ -104,7 +104,7 @@ class AIOrchestrator:
         return AISearchResponse(requests=requests, collections=collections, environments=environments)
 
     def resolve_environment(self, user: User, key: str) -> dict[str, object]:
-        environment = self.environment_service.get_active_environment(user.id)
+        environment = self.environment_service.get_active_environment(user)
         raw = environment.variables.get(key)
         if raw is None:
             return {"key": key, "value": None}
