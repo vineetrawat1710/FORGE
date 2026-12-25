@@ -73,6 +73,15 @@ export function WorkspaceSidebar({
   onRequestsChanged,
 }: WorkspaceSidebarProps) {
   const canEdit = useOptionalWorkspace()?.canEdit ?? true
+  const toggleMenu = (id: string, _el?: Element) => setMenuOpenId(current => current === id ? null : id)
+  // a row's menu opens under the row; near the bottom of the screen it moves up just enough to stay visible
+  const fitMenu = (el: HTMLDivElement | null) => {
+    if (!el) return
+    el.style.transform = ''
+    const r = el.getBoundingClientRect()
+    const over = r.bottom - (window.innerHeight - 8)
+    if (over > 0) el.style.transform = `translateY(-${Math.min(over, Math.max(0, r.top - 8))}px)`
+  }
   const [collectionsOpen, setCollectionsOpen] = useState(true)
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
   const [openExamples, setOpenExamples] = useState<Set<string>>(new Set())
@@ -430,16 +439,16 @@ export function WorkspaceSidebar({
       </button>
       <div
         style={{ position: 'absolute', right: '4px', top: '50%', transform: 'translateY(-50%)', padding: '2px', cursor: 'pointer', borderRadius: '4px', display: 'flex' }}
-        onClick={(e) => { e.stopPropagation(); setMenuOpenId(menuOpenId === item.id ? null : item.id) }}
+        onClick={(e) => { e.stopPropagation(); toggleMenu(item.id, e.currentTarget) }}
         className="collection-action-btn"
         tabIndex={0}
         aria-label={`${item.name} options`}
-        onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setMenuOpenId(menuOpenId === item.id ? null : item.id) } }}
+        onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); toggleMenu(item.id, e.currentTarget) } }}
       >
         <MoreVertical size={14} color="var(--muted)" />
       </div>
       {menuOpenId === item.id && (
-        <div style={menuStyle} onClick={e => e.stopPropagation()}>
+        <div ref={fitMenu} style={menuStyle} onClick={e => e.stopPropagation()}>
           <div className="ctx-menu-item" tabIndex={0} onClick={() => { onDuplicateRequest?.(item.id); setMenuOpenId(null) }}>Duplicate</div>
           {collections.length > 0 && <div className="ctx-menu-item" tabIndex={0} onClick={() => { setMoving({ kind: 'request', id: item.id, name: item.name }); setMenuOpenId(null) }}>Move to…</div>}
         </div>
@@ -479,13 +488,13 @@ export function WorkspaceSidebar({
           <Plus size={14} color="var(--muted)" />
         </div>
         <div style={iconButtonStyle} className="collection-action-btn" tabIndex={0} aria-label={`${folder.name} options`}
-          onClick={(e) => { e.stopPropagation(); setMenuOpenId(menuOpenId === folder.id ? null : folder.id) }}
-          onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setMenuOpenId(menuOpenId === folder.id ? null : folder.id) } }}>
+          onClick={(e) => { e.stopPropagation(); toggleMenu(folder.id, e.currentTarget) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); toggleMenu(folder.id, e.currentTarget) } }}>
           <MoreVertical size={14} color="var(--muted)" />
         </div>
         <span style={{ display: 'flex', alignItems: 'center' }}><ChevronDown size={14} color="var(--muted)" /></span>
         {menuOpenId === folder.id && (
-          <div style={menuStyle} onClick={e => e.stopPropagation()}>
+          <div ref={fitMenu} style={menuStyle} onClick={e => e.stopPropagation()}>
             <div className="ctx-menu-item" tabIndex={0} onClick={() => { openFolder(folder.id); onCreateRequestInCollection?.(folder.collection_id, folder.id); setMenuOpenId(null) }}>Add request</div>
             {level < MAX_FOLDER_DEPTH && <div className="ctx-menu-item" tabIndex={0} onClick={() => openNewFolder(folder.collection_id, folder.id)}>Add folder</div>}
             <div className="ctx-menu-item" tabIndex={0} onClick={() => { onRunFolder?.(folder.collection_id, folder.id); setMenuOpenId(null) }}>Run folder</div>
@@ -506,6 +515,8 @@ export function WorkspaceSidebar({
 
   return <aside className="rail">
     <style>{`
+      /* row menus open next to their own row */
+      .explorer-group-heading, .explorer-heading, .explorer-request-container { position: relative; }
       /* hidden actions take no room, so names get the full row until you hover or tab to it */
       .explorer-group-heading .collection-action-btn { display: none !important; }
       .explorer-group-heading:hover .collection-action-btn,
@@ -549,7 +560,7 @@ export function WorkspaceSidebar({
 
         <div 
           style={{ display: 'flex', alignItems: 'center', marginRight: '4px', padding: '2px', cursor: 'pointer', borderRadius: '4px' }}
-          onClick={(e) => { e.stopPropagation(); setMenuOpenId(menuOpenId === 'collections_root' ? null : 'collections_root'); }}
+          onClick={(e) => { e.stopPropagation(); toggleMenu('collections_root', e.currentTarget); }}
           className="collection-action-btn"
           title="Collection options"
         >
@@ -558,7 +569,7 @@ export function WorkspaceSidebar({
 
         {menuOpenId === 'collections_root' && (
           <div 
-            style={{ position: 'absolute', right: '32px', top: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', zIndex: 50, padding: '4px 0', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', minWidth: '160px' }}
+            ref={fitMenu} style={{ position: 'absolute', right: '32px', top: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', zIndex: 50, padding: '4px 0', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', minWidth: '160px' }}
             onClick={e => e.stopPropagation()}
           >
             <div className="ctx-menu-item" onClick={() => openImportModal()}>Import collection</div>
@@ -597,11 +608,11 @@ export function WorkspaceSidebar({
 
               <div 
                 style={{ display: 'flex', alignItems: 'center', marginLeft: '4px', padding: '2px', cursor: 'pointer', borderRadius: '4px' }}
-                onClick={(e) => { e.stopPropagation(); setMenuOpenId(menuOpenId === collection.id ? null : collection.id) }}
+                onClick={(e) => { e.stopPropagation(); toggleMenu(collection.id, e.currentTarget) }}
                 className="collection-action-btn"
                 tabIndex={0}
                 aria-label="Collection options"
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); setMenuOpenId(menuOpenId === collection.id ? null : collection.id) } }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.stopPropagation(); toggleMenu(collection.id, e.currentTarget) } }}
               >
                 <MoreVertical size={14} color="var(--muted)" />
               </div>
@@ -612,7 +623,7 @@ export function WorkspaceSidebar({
 
               {menuOpenId === collection.id && (
                 <div 
-                  style={{ position: 'absolute', right: '12px', top: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', zIndex: 50, padding: '4px 0', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', minWidth: '120px' }}
+                  ref={fitMenu} style={{ position: 'absolute', right: '12px', top: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', zIndex: 50, padding: '4px 0', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', minWidth: '120px' }}
                   onClick={e => e.stopPropagation()}
                 >
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => openNewFolder(collection.id, null)}>Add folder</div>
