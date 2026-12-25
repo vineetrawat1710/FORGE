@@ -181,12 +181,19 @@ export function InviteDialog({ workspace, onClose, onInvited }: { workspace: Wor
       ? <><span /><div><button className="outline-button" onClick={again}>Invite someone else</button><button className="primary-button" onClick={onClose}>Done</button></div></>
       : <>{error ? <span className="ws-error" role="alert">{error}</span> : <span />}<div><button className="outline-button" onClick={onClose}>Cancel</button><button className="primary-button" disabled={busy} onClick={() => void submit()}>{busy ? 'Creating link…' : 'Create invite link'}</button></div></>}>
     {made ? <div className="ws-made">
-      {made.emailed
-        ? <p><Check size={14} /> Invite emailed to <b>{made.email}</b>. You can also share the link yourself:</p>
-        : <p><Check size={14} /> Invite ready for <b>{made.email}</b>. {copied ? 'The link is copied:' : 'Copy the link and'} send it to them in chat or email.</p>}
-      <div className="ws-link"><Link2 size={14} /><input readOnly value={made.link} onFocus={e => e.currentTarget.select()} aria-label="Invite link" />
-        <button className="outline-button" onClick={() => void navigator.clipboard?.writeText(made.link).then(() => setCopied(true))}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button></div>
-      <p className="ws-note">It works for 7 days, only for someone signed in as {made.email}. If they already have an account, they also see the invite when they open Forge.</p>
+      <div className="ws-made-head">
+        <span className="ws-made-mark" aria-hidden="true"><Check size={14} /></span>
+        <div>
+          <strong>{made.emailed ? 'Invite emailed' : 'Invite ready'}</strong>
+          <span>{made.emailed ? 'Sent to' : 'For'} <b>{made.email}</b> · {ROLE_LABEL[role]}</span>
+        </div>
+      </div>
+      <div className="ws-made-link">
+        <span className="ws-made-label">{made.emailed ? 'You can also share the link yourself' : copied ? 'Link copied: paste it in chat or email' : 'Send them this link'}</span>
+        <div className="ws-link"><Link2 size={14} /><input readOnly value={made.link} onFocus={e => e.currentTarget.select()} aria-label="Invite link" />
+          <button className="outline-button" onClick={() => void navigator.clipboard?.writeText(made.link).then(() => setCopied(true))}>{copied ? <><Check size={13} /> Copied</> : <><Copy size={13} /> Copy</>}</button></div>
+      </div>
+      <p className="ws-note">Works for 7 days, only for this email address. If they already have a Forge account, the invite also shows up when they open Forge.</p>
     </div> : <form onSubmit={event => { event.preventDefault(); void submit() }}>
       <label className="ws-field">Email<input autoFocus className="settings-input" type="email" value={email} placeholder="teammate@company.com" onChange={e => setEmail(e.target.value)} /></label>
       <div className="ws-field">Role

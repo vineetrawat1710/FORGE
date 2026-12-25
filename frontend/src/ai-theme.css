@@ -1172,3 +1172,18 @@
 .workspace-app .outline-button:hover:not(:disabled){background:color-mix(in srgb,var(--accent) 8%,var(--surface));border-color:var(--accent);color:var(--accent)}
 .workspace-app .outline-button:disabled{opacity:.5;cursor:not-allowed}
 .workspace-app .outline-button:focus-visible{outline:2px solid color-mix(in srgb,var(--accent) 60%,transparent);outline-offset:2px}
+
+/* Invite created: heading with the email on its own line, the link full width, a short note */
+.workspace-app .ws-made{display:flex;flex-direction:column;gap:16px}
+.workspace-app .ws-made-head{display:flex;align-items:flex-start;gap:10px}
+.workspace-app .ws-made-mark{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:color-mix(in srgb,var(--accent-solid) 14%,transparent);color:var(--accent)}
+.workspace-app .ws-made-head>div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.workspace-app .ws-made-head strong{font-size:14px;font-weight:600;color:var(--bright,var(--text))}
+.workspace-app .ws-made-head span{font-size:12.5px;color:var(--text-muted);overflow-wrap:anywhere}
+.workspace-app .ws-made-head b{font-weight:600;color:var(--text)}
+.workspace-app .ws-made-link{display:flex;flex-direction:column;gap:6px}
+.workspace-app .ws-made-label{font-size:12px;font-weight:600;color:var(--text-muted)}
+.workspace-app .ws-made .ws-link{margin-top:0}
+.workspace-app .ws-made .ws-note{margin-top:0}
+.workspace-app .ws-dialog>header,.workspace-app .ws-dialog-body,.workspace-app .ws-dialog-footer{align-self:stretch;width:100%;box-sizing:border-box}
+.workspace-app .ws-dialog-footer>div{margin-left:auto}
