@@ -181,7 +181,7 @@
   // ---------------------------------------------------------------- run
   globalThis.__run = function (ctxJson, script) {
     const ctx = JSON.parse(ctxJson)
-    const out = { tests: [], logs: [], env_set: {}, env_unset: [], variables: {}, globals_set: {}, globals_unset: [], collection_set: {}, collection_unset: [], request: null, error: null, next_request_set: false, next_request: null }
+    const out = { tests: [], logs: [], env_set: {}, env_unset: [], variables: {}, globals_set: {}, globals_unset: [], collection_set: {}, collection_unset: [], request: null, error: null, next_request_set: false, next_request: null, send_calls: [] }
     const dataRow = Object.assign({}, ctx.iteration_data || {})
     const env = Object.assign({}, ctx.environment || {})
     const locals = Object.assign({}, ctx.variables || {})
@@ -249,14 +249,12 @@
       },
     }
 
-    // response (tests only)
-    let response
-    if (ctx.response) {
-      const r = ctx.response
+    // a response object (pm.response, and the answer handed to a pm.sendRequest callback)
+    const makeResponse = r => {
       const lower = {}
       for (const k of Object.keys(r.headers || {})) lower[k.toLowerCase()] = r.headers[k]
       let jsonCache
-      response = {
+      const response = {
         code: r.code, status: r.status || '', responseTime: r.responseTime, responseSize: r.size,
         headers: {
           get: k => lower[String(k).toLowerCase()],
@@ -274,6 +272,43 @@
         },
       }
       Object.defineProperty(response, 'to', { get() { return new ResponseAssertion(response) } })
+      return response
+    }
+    // response (tests only)
+    const response = ctx.response ? makeResponse(ctx.response) : undefined
+
+    // pm.sendRequest: the script has no network. Calls are recorded, Forge sends them (same safety checks as a
+    // normal send) and runs the script again with the answers; callbacks run after the script body, as in Postman.
+    const answers = Array.isArray(ctx.send_answers) ? ctx.send_answers : []
+    const pendingCallbacks = []
+    let sendIndex = 0
+    const normalizeSend = spec => {
+      if (typeof spec === 'string') return { method: 'GET', url: spec, headers: [], body: null }
+      if (!spec || typeof spec !== 'object') throw new Error('pm.sendRequest needs a URL or a request object like { url, method, header, body }.')
+      const url = typeof spec.url === 'object' && spec.url !== null ? String(spec.url.raw || spec.url.toString()) : String(spec.url || '')
+      let headers = []
+      const h = spec.header || spec.headers
+      if (Array.isArray(h)) headers = h.filter(x => x && x.key).map(x => ({ key: String(x.key), value: str(x.value) }))
+      else if (h && typeof h === 'object') headers = Object.keys(h).map(k => ({ key: k, value: str(h[k]) }))
+      let body = null
+      const b = spec.body
+      if (typeof b === 'string') body = b
+      else if (b && typeof b === 'object') {
+        if (b.mode === 'urlencoded' && Array.isArray(b.urlencoded)) {
+          body = b.urlencoded.filter(x => x && x.key && !x.disabled).map(x => encodeURIComponent(x.key) + '=' + encodeURIComponent(str(x.value))).join('&')
+          if (!headers.some(x => x.key.toLowerCase() === 'content-type')) headers.push({ key: 'Content-Type', value: 'application/x-www-form-urlencoded' })
+        } else if (b.raw !== undefined) body = typeof b.raw === 'string' ? b.raw : JSON.stringify(b.raw)
+      }
+      return { method: String(spec.method || 'GET').toUpperCase(), url, headers, body }
+    }
+    const sendRequest = (spec, callback) => {
+      const index = sendIndex++
+      const normalized = normalizeSend(spec)
+      if (index < answers.length) {
+        if (typeof callback === 'function') pendingCallbacks.push({ callback, answer: answers[index] })
+      } else {
+        out.send_calls.push(normalized)
+      }
     }
 
     const pm = {
@@ -303,7 +338,7 @@
         }
         void t0
       },
-      sendRequest: () => { throw new Error('pm.sendRequest is not supported in Forge scripts yet. Chain requests with the collection runner or ask the AI.') },
+      sendRequest,
       require: () => { throw new Error('require() is not available in Forge scripts.') },
     }
     pm.test.skip = name => out.tests.push({ name: String(name), passed: true, skipped: true, error: null })
@@ -317,6 +352,12 @@
         ctx.response ? { code: ctx.response.code, name: ctx.response.status } : undefined,
         ctx.response ? ctx.response.responseTime : undefined,
         environment.toObject(), Object.assign({}, globalsStore))
+      // answered pm.sendRequest callbacks run after the script body; a callback may send again
+      for (let i = 0; i < pendingCallbacks.length && i < 50; i++) {
+        const { callback, answer } = pendingCallbacks[i]
+        if (answer && answer.error) callback({ message: String(answer.error), toString: () => String(answer.error) }, undefined)
+        else callback(null, makeResponse(answer || {}))
+      }
     } catch (e) {
       out.error = (e && e.name && e.name !== 'Error' ? e.name + ': ' : '') + ((e && e.message) ? e.message : String(e))
     }

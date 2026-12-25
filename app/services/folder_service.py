@@ -119,6 +119,33 @@ class FolderService:
                 f.collection_id = target_collection
             self.db.query(Request).filter(Request.folder_id.in_(ids)).update({Request.collection_id: target_collection}, synchronize_session=False)
 
+    def place(self, user, folder_id: UUID, collection_id: UUID, parent_id: UUID | None, before_id: UUID | None) -> FolderResponse:
+        """Drag and drop: move the folder under `parent_id` (None = top of the collection), just before `before_id`."""
+        folder = self.get_owned(user, folder_id)
+        if (folder.parent_id, folder.collection_id) != (parent_id, collection_id):
+            self._move(user, folder, parent_id, collection_id)
+            self.db.flush()
+        siblings = self.db.query(Folder).filter(Folder.collection_id == folder.collection_id, Folder.parent_id == folder.parent_id if folder.parent_id else Folder.parent_id.is_(None)).all()
+        renumber(siblings, folder, before_id)
+        self.db.commit()
+        self.db.refresh(folder)
+        return FolderResponse.model_validate(folder)
+
+    def place_request(self, user, request_id: UUID, collection_id: UUID, folder_id: UUID | None, before_id: UUID | None) -> None:
+        """Drag and drop a request: into a collection or folder, just before `before_id` (None = last)."""
+        from app.core.exceptions import RequestNotFoundError
+        request = self.db.get(Request, request_id)
+        if request is None or request.user_id != user.id:
+            raise RequestNotFoundError("Request not found.")
+        self._collection(user, collection_id)
+        self.check_target(user, collection_id, folder_id)
+        request.collection_id, request.folder_id = collection_id, folder_id
+        self.db.flush()
+        q = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id)
+        siblings = q.filter(Request.folder_id == folder_id).all() if folder_id else q.filter(Request.folder_id.is_(None)).all()
+        renumber(siblings, request, before_id)
+        self.db.commit()
+
     def delete(self, user, folder_id: UUID) -> int:
         """Deletes the folder, its folders and their requests (like Postman). Returns how many requests went."""
         folder = self.get_owned(user, folder_id)
@@ -133,6 +160,23 @@ class FolderService:
             self.db.flush()
         self.db.commit()
         return len(requests)
+
+
+# ---------------------------------------------------------------- order
+
+def order_key(item) -> tuple:
+    """Sidebar order: dragged items by position, then the rest oldest first (new ones at the bottom)."""
+    created = item.created_at.replace(tzinfo=None) if getattr(item, "created_at", None) is not None else None
+    return (item.position is None, item.position or 0.0, created or 0)
+
+
+def renumber(items: list, moving, before_id) -> None:
+    """Put `moving` before `before_id` (or last) among `items` (its future siblings) and number them 0..n."""
+    ordered = sorted((i for i in items if i.id != moving.id), key=order_key)
+    index = next((n for n, i in enumerate(ordered) if i.id == before_id), len(ordered))
+    ordered.insert(index, moving)
+    for n, item in enumerate(ordered):
+        item.position = float(n)
 
 
 # ---------------------------------------------------------------- what a request inherits
@@ -161,9 +205,14 @@ def inherited_auth(chain: list[Folder], collection: Collection | None) -> tuple[
     return None, "the collection", None
 
 
-def chained_script(chain: list[Folder], own: str | None, kind: str) -> str | None:
-    """Folder scripts run before the request's own, outermost first. Each in its own block, so names do not clash."""
+def chained_script(chain: list[Folder], own: str | None, kind: str, collection: Collection | None = None) -> str | None:
+    """Collection script, then folder scripts (outermost first), then the request's own, as in Postman.
+    Each runs in its own block, so names declared in one do not clash with another."""
     parts = []
+    if collection is not None:
+        text = (getattr(collection, "pre_request_script", None) if kind == "prerequest" else getattr(collection, "test_script", None)) or ""
+        if text.strip():
+            parts.append(f'// Collection "{collection.name}"\n{{\n{text.strip()}\n}}')
     for folder in chain:
         text = (folder.pre_request_script if kind == "prerequest" else folder.test_script) or ""
         if text.strip():
@@ -178,7 +227,7 @@ def chained_script(chain: list[Folder], own: str | None, kind: str) -> str | Non
 def sidebar_order(db: Session, collection_id: UUID, requests: list[Request], folder_id: UUID | None = None) -> list[Request]:
     """Requests grouped as the sidebar groups them: each folder's folders first (oldest first), then its own
     requests (in the order given). With folder_id, only that folder and what is under it."""
-    folders = db.query(Folder).filter(Folder.collection_id == collection_id).order_by(Folder.created_at.asc()).all()
+    folders = sorted(db.query(Folder).filter(Folder.collection_id == collection_id).all(), key=order_key)
     known = {f.id for f in folders}
     if folder_id is not None and folder_id not in known:
         raise FolderNotFoundError("Folder not found in this collection.")
@@ -195,5 +244,7 @@ def sidebar_order(db: Session, collection_id: UUID, requests: list[Request], fol
             walk(f.id)
         out.extend(loose.get(parent, []))
 
+    for key in loose:
+        loose[key].sort(key=order_key)
     walk(folder_id)
     return out

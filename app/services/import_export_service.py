@@ -14,7 +14,7 @@ from urllib.parse import urljoin, urlparse
 
 from sqlalchemy.orm import Session
 
-from app.core.exceptions import ExportError, ImportLimitExceededError
+from app.core.exceptions import ExportError, ImportLimitExceededError, ImportValidationError
 from app.models.collection import Collection
 from app.models.request import AuthorizationType, BodyType, Request, RequestAuthorization, RequestExample, RequestHeader, RequestQueryParameter
 from app.models.user import User
@@ -79,6 +79,8 @@ class ImportExportService:
             if re.fullmatch(r"[A-Za-z0-9_]+", key)
         ]
         collection.variables = rows[:200] or None
+        collection.pre_request_script = getattr(parsed, "pre_request_script", None) or None
+        collection.test_script = getattr(parsed, "test_script", None) or None
         self.db.commit()
 
     def _normalize_url(self, base_url: str | None, url: str) -> str:
@@ -184,8 +186,14 @@ class ImportExportService:
     def import_postman(self, user: User, content: str, collection_name: str | None = None, collection_id: UUID | None = None) -> ImportSummary:
         parsed = parse_postman_collection(content)
         self._limit_requests(len(parsed.requests))
+        if collection_id and (parsed.pre_request_script or parsed.test_script):
+            # into a collection that already exists: its own scripts stay, the file's go onto each request
+            from app.utils.postman_parser import _join_scripts
+            for item in parsed.requests:
+                item.pre_request_script = _join_scripts(("From collection", parsed.pre_request_script), ("", item.pre_request_script))
+                item.test_script = _join_scripts(("From collection", parsed.test_script), ("", item.test_script))
         request_payloads = [self._build_request(user, None, item) for item in parsed.requests]
-        
+
         created_col_id = self._persist_collection_and_requests(user, collection_name or parsed.name, parsed.description, request_payloads, collection_id, folders=parsed.folders)
         if not collection_id:
             self._apply_collection_settings(user, created_col_id, parsed)
@@ -264,7 +272,8 @@ class ImportExportService:
         collection = self.collection_service.get(user, collection_id)
         requests = self.db.query(Request).filter(Request.user_id == user.id, Request.collection_id == collection_id).order_by(Request.created_at.asc()).all()
         from app.models.folder import Folder
-        folders = self.db.query(Folder).filter(Folder.collection_id == collection_id, Folder.user_id == user.id).order_by(Folder.created_at.asc()).all()
+        from app.services.folder_service import order_key
+        folders = sorted(self.db.query(Folder).filter(Folder.collection_id == collection_id, Folder.user_id == user.id).all(), key=order_key)
         known = {f.id for f in folders}
         loose: dict = {}  # folder id (None = top) -> request items, in sidebar order
         for request in requests:
@@ -302,7 +311,7 @@ class ImportExportService:
             ]
             if events:
                 item["event"] = events
-            loose.setdefault(request.folder_id if request.folder_id in known else None, []).append(item)
+            loose.setdefault(request.folder_id if request.folder_id in known else None, []).append((request, item))
 
         def scripts_of(node) -> list[dict]:
             return [
@@ -323,7 +332,7 @@ class ImportExportService:
                 if scripts_of(folder):
                     entry["event"] = scripts_of(folder)
                 out.append(entry)
-            return out + loose.get(parent_id, [])
+            return out + [item for _, item in sorted(loose.get(parent_id, []), key=lambda pair: order_key(pair[0]))]
 
         items = items_in(None)
         document: dict = {
@@ -333,6 +342,9 @@ class ImportExportService:
         collection_auth = postman_auth(SimpleNamespace(**{k: (collection.auth or {}).get(k) for k in AUTH_FIELDS})) if collection.auth else None
         if collection_auth is not None:
             document["auth"] = collection_auth
+        collection_row = self.db.get(Collection, collection_id)
+        if collection_row is not None and scripts_of(collection_row):
+            document["event"] = scripts_of(collection_row)
         if collection.variables:
             document["variable"] = [
                 {"key": v["key"], "value": v.get("value", ""), "type": "string", **({"disabled": True} if not v.get("enabled", True) else {})}
@@ -477,3 +489,63 @@ def postman_auth(auth) -> dict | None:
         pairs = [("accessToken", auth.token)] + [(theirs, mapped.get(ours, options.get(ours))) for ours, theirs in _OAUTH2_KEYS]
         return {"type": "oauth2", "oauth2": _postman_list(pairs)}
     return {"type": "noauth"}
+
+
+# ---------------------------------------------------------------- Postman environment files
+
+def import_postman_environment(db: Session, user: User, content: str) -> ImportSummary:
+    """A Postman environment file (.postman_environment.json) -> a new environment. Secret values stay secret."""
+    from app.models.environment import Environment
+    from app.schemas.environment import EnvironmentCreate
+    from app.services.environment_service import EnvironmentService
+    try:
+        doc = json.loads(content)
+    except ValueError as exc:
+        raise ImportValidationError("That file is not valid JSON.") from exc
+    if not isinstance(doc, dict) or not isinstance(doc.get("values"), list):
+        raise ImportValidationError("That is not a Postman environment file (it needs a \"values\" list).")
+    base = str(doc.get("name") or "Imported environment").strip()[:90] or "Imported environment"
+    name, n = base, 2
+    while db.query(Environment).filter(Environment.user_id == user.id, Environment.name == name).first():
+        name, n = f"{base} {n}", n + 1
+    variables: dict[str, dict[str, object]] = {}
+    skipped = 0
+    for row in doc["values"][:500]:
+        key = str(row.get("key") or "").strip() if isinstance(row, dict) else ""
+        if not key or len(key) > 255:
+            skipped += 1
+            continue
+        value = row.get("value")
+        variables[key] = {
+            "value": "" if value is None else (value if isinstance(value, str) else json.dumps(value)),
+            "enabled": row.get("enabled", True) is not False,
+            "secret": str(row.get("type") or "").lower() == "secret",
+        }
+    created = EnvironmentService(db).create(user, EnvironmentCreate(name=name, variables=variables))
+    notes = [f"{len(variables)} variable{'' if len(variables) == 1 else 's'} imported."]
+    if skipped:
+        notes.append(f"{skipped} row{'' if skipped == 1 else 's'} without a name skipped.")
+    return ImportSummary(source_type="postman_environment", environments_created=1, environment_id=str(created.id), skipped_items=skipped, notes=notes)
+
+
+def export_postman_environment(db: Session, user: User, environment_id: UUID, include_secrets: bool = False) -> tuple[str, dict]:
+    """An environment -> Postman's environment file. Secret values are left empty unless asked for."""
+    from app.core.exceptions import EnvironmentAccessDeniedError, EnvironmentNotFoundError
+    from app.models.environment import Environment
+    env = db.get(Environment, environment_id)
+    if env is None:
+        raise EnvironmentNotFoundError("Environment not found.")
+    if env.user_id != user.id:
+        raise EnvironmentAccessDeniedError("You do not own this environment.")
+    values = []
+    for key, meta in (env.variables or {}).items():
+        meta = meta if isinstance(meta, dict) else {"value": meta}
+        secret = meta.get("secret") is True
+        value = meta.get("value")
+        values.append({
+            "key": key,
+            "value": ("" if secret and not include_secrets else ("" if value is None else str(value))),
+            "type": "secret" if secret else "default",
+            "enabled": meta.get("enabled", True) is not False,
+        })
+    return env.name, {"id": str(env.id), "name": env.name, "values": values, "_postman_variable_scope": "environment"}

@@ -21,6 +21,7 @@ class Folder(Base):
     auth: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)  # None = inherit
     pre_request_script: Mapped[str | None] = mapped_column(Text, nullable=True)
     test_script: Mapped[str | None] = mapped_column(Text, nullable=True)
+    position: Mapped[float | None] = mapped_column(nullable=True)  # place among its sibling folders after a drag
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc),
                                                  onupdate=lambda: datetime.now(timezone.utc), nullable=False)

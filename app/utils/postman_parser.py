@@ -73,6 +73,8 @@ class ParsedCollection:
     folders_count: int = 0
     auth: dict | None = None  # collection-level auth, Postman format
     folders: list[ParsedFolder] = field(default_factory=list)  # parents before children
+    pre_request_script: str | None = None  # collection-level scripts
+    test_script: str | None = None
 
 
 def _load_document(content: str) -> dict:
@@ -158,7 +160,8 @@ def parse_postman_collection(content: str) -> ParsedCollection:
                 )
             )
 
-    walk_items(doc.get("item", []), [("From collection", _event_scripts(doc))])
+    walk_items(doc.get("item", []), [])  # collection scripts stay on the collection (see ParsedCollection)
+    collection_scripts = _event_scripts(doc)
     return ParsedCollection(
         name=info["name"], 
         description=info.get("description"), 
@@ -168,4 +171,6 @@ def parse_postman_collection(content: str) -> ParsedCollection:
         folders_count=folders_count,
         auth=doc.get("auth") if isinstance(doc.get("auth"), dict) else None,
         folders=folders,
+        pre_request_script=collection_scripts.get("prerequest"),
+        test_script=collection_scripts.get("test"),
     )

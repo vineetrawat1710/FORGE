@@ -532,6 +532,34 @@ class ExecutionService:
             auth=flow,
         )
 
+    async def _script_send(self, spec: dict[str, Any], console_logs: list[ConsoleLog]) -> dict[str, Any]:
+        """pm.sendRequest from a script: same URL checks and safe transport as a normal send, no cookies, capped body."""
+        method = str(spec.get("method") or "GET").upper()
+        url = _with_default_scheme(str(spec.get("url") or "").strip())
+        label = f"pm.sendRequest {method} {url}"
+        try:
+            await asyncio.to_thread(self._validate_url, url)
+        except Exception as exc:
+            console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="WARNING", message=f"{label}: {exc}"))
+            return {"error": str(exc) or "That URL is not allowed."}
+        headers = {str(h.get("key")): str(h.get("value", "")) for h in spec.get("headers") or [] if isinstance(h, dict) and h.get("key")}
+        body = spec.get("body")
+        client = await self._get_client()
+        started = asyncio.get_running_loop().time()
+        try:
+            response = await client.request(method, url, headers=headers, content=body.encode("utf-8") if isinstance(body, str) else None, timeout=min(30.0, float(settings.request_timeout_seconds)))
+            raw = response.content[:1_000_000]
+            elapsed = round((asyncio.get_running_loop().time() - started) * 1000)
+            console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="INFO", message=f"{label} -> {response.status_code} ({elapsed} ms)"))
+            return {"code": response.status_code, "status": response.reason_phrase, "headers": dict(response.headers),
+                    "body": raw.decode(response.encoding or "utf-8", errors="replace"), "responseTime": elapsed, "size": len(response.content)}
+        except httpx.HTTPError as exc:
+            console_logs.append(ConsoleLog(timestamp=datetime.now(timezone.utc), level="WARNING", message=f"{label} failed: {exc}"))
+            return {"error": str(exc) or type(exc).__name__}
+        finally:
+            if self._client is None:
+                await client.aclose()
+
     async def _get_client(self, verify: bool = True) -> httpx.AsyncClient:
         if self._client is not None:
             return self._client
@@ -685,8 +713,8 @@ class ExecutionService:
         chain = folder_chain(self.db, folder_id) if collection is not None and folder_id is not None else []
         chain = [f for f in chain if f.user_id == user.id and f.collection_id == collection.id] if chain else []
         parent_auth, parent_label, auth_holder = inherited_auth(chain, collection)
-        pre_script = chained_script(chain, request.pre_request_script, "prerequest")
-        test_script = chained_script(chain, request.test_script, "test")
+        pre_script = chained_script(chain, request.pre_request_script, "prerequest", collection)
+        test_script = chained_script(chain, request.test_script, "test", collection)
         owner = self.db.get(User, user.id)  # globals live on the account row
         variables = _layer_under(owner.global_variables if owner is not None else None, _with_collection_variables(collection, variables))
         if run is not None:
@@ -730,6 +758,7 @@ class ExecutionService:
                 globals_vars=_enabled_values(owner.global_variables if owner is not None else None),
                 collection_vars=_enabled_values(collection.variables if collection is not None else None),
                 request_name=request.name,
+                send_request=lambda spec: self._script_send(spec, console_logs),
                 **run_kwargs,
             )
             variables = self._apply_script_effects(pre_result, active_env, variables, console_logs, "Pre-request script", owner=owner, collection=collection)
@@ -844,6 +873,7 @@ class ExecutionService:
                     globals_vars=_enabled_values(owner.global_variables if owner is not None else None),
                     collection_vars=_enabled_values(collection.variables if collection is not None else None),
                     request_name=request.name,
+                    send_request=lambda spec: self._script_send(spec, console_logs),
                     **run_kwargs,
                 )
                 variables = self._apply_script_effects(test_result, active_env, variables, console_logs, "Test script", owner=owner, collection=collection)

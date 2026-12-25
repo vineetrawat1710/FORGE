@@ -296,6 +296,7 @@ class RequestResponse(BaseModel):
     user_id: UUID
     collection_id: UUID | None
     folder_id: UUID | None = None
+    position: float | None = None
     environment_id: UUID | None
     name: str
     description: str | None

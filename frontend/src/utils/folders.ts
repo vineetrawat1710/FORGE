@@ -3,9 +3,18 @@ import type { CollectionSummary, FolderItem, RequestItem } from '../types/api'
 
 export const MAX_FOLDER_DEPTH = 5
 
-const byCreated = (a: { created_at?: string }, b: { created_at?: string }) => String(a.created_at || '').localeCompare(String(b.created_at || ''))
+type Ordered = { created_at?: string; position?: number | null }
 
-/** Folders directly inside a collection (parentId null) or inside a folder, oldest first. */
+/** Sidebar order, the same on the server (runner, export): dragged items by position, then the rest oldest first. */
+export const bySidebarOrder = (a: Ordered, b: Ordered) => {
+  const pa = a.position ?? null, pb = b.position ?? null
+  if (pa !== null && pb !== null && pa !== pb) return pa - pb
+  if ((pa === null) !== (pb === null)) return pa === null ? 1 : -1
+  return String(a.created_at || '').localeCompare(String(b.created_at || ''))
+}
+const byCreated = bySidebarOrder
+
+/** Folders directly inside a collection (parentId null) or inside a folder, in sidebar order. */
 export function childFolders(folders: FolderItem[], collectionId: string, parentId: string | null): FolderItem[] {
   return folders.filter(f => f.collection_id === collectionId && (f.parent_id || null) === parentId).sort(byCreated)
 }
@@ -60,7 +69,7 @@ export function requestsInOrder(requests: RequestItem[], folders: FolderItem[], 
   const out: RequestItem[] = []
   const inFolder = (id: string | null) => requests
     .filter(r => r.collection_id === collectionId && ((r.folder_id && folders.some(f => f.id === r.folder_id && f.collection_id === collectionId)) ? r.folder_id : null) === id)
-    .sort(byCreated)  // oldest first, as the runner has always run them
+    .sort(byCreated)  // sidebar order: the runner runs them as they are listed
   const walk = (id: string | null) => {  // folders first, then the loose requests: as the sidebar shows them
     for (const folder of childFolders(folders, collectionId, id)) walk(folder.id)
     out.push(...inFolder(id))

@@ -101,7 +101,8 @@ Tests and scripts (Forge's pm API, JavaScript):
   Response time: use a generous limit (e.g. below 2000). Do not assert values that change per call (dates, ids of new items).
 - Put the final script in suggested_request.test_script (or pre_request_script) so the user can apply it with one click.
   Show the script there, not in a point.
-- Not supported: pm.sendRequest, require, setTimeout, async tests."""
+- pm.sendRequest(urlOrRequest, (err, res) => ...) works when the request is sent (e.g. fetch a token in a pre-request
+  script), but not inside run_tests, so do not use it in tests you check there. Not supported: require, setTimeout, async tests."""
 
 
 def _fn(name: str, description: str, properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:

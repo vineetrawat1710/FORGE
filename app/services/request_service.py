@@ -98,6 +98,7 @@ class RequestService:
             user_id=request.user_id,
             collection_id=request.collection_id,
             folder_id=request.folder_id,
+            position=request.position,
             environment_id=request.environment_id,
             name=request.name,
             description=request.description,

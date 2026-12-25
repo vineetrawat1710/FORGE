@@ -10,7 +10,7 @@ from app.dependencies import get_current_user
 from app.schemas.import_export import ExportResponse, ImportSummary, PostmanPreviewResponse
 from app.schemas.user import UserResponse
 from app.core.exceptions import ImportValidationError
-from app.services.import_export_service import ImportExportService
+from app.services.import_export_service import ImportExportService, export_postman_environment, import_postman_environment
 from app.utils.spec_fetch import fetch_spec
 
 router = APIRouter(prefix="/api/v1", tags=["import-export"])
@@ -97,6 +97,32 @@ def import_curl(
     collection_id: UUID | None = Body(default=None),
 ) -> ImportSummary:
     return ImportExportService(db).import_curl(current_user, content, collection_id=collection_id)
+
+
+@router.post("/import/environment", response_model=ImportSummary, status_code=status.HTTP_201_CREATED)
+def import_environment(
+    payload: dict = Body(...),
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ImportSummary:
+    content = payload.get("content") if isinstance(payload, dict) else None
+    if not isinstance(content, str) or not content.strip():
+        raise ImportValidationError("Paste or choose a Postman environment file.")
+    if len(content) > 2_000_000:
+        raise ImportValidationError("That file is too big (2 MB at most).")
+    return import_postman_environment(db, current_user, content)
+
+
+@router.get("/export/environment/{environment_id}", response_model=ExportResponse)
+def export_environment(
+    environment_id: UUID,
+    include_secrets: bool = False,
+    current_user: UserResponse = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> ExportResponse:
+    name, payload = export_postman_environment(db, current_user, environment_id, include_secrets)
+    safe = "".join(ch if ch.isalnum() or ch in "-_ " else "_" for ch in name).strip() or "environment"
+    return ExportResponse(format="postman_environment", filename=f"{safe}.postman_environment.json", content=json.dumps(payload, indent=2))
 
 
 @router.get("/export/postman/{collection_id}", response_model=ExportResponse)

@@ -93,6 +93,8 @@ class CollectionUpdate(BaseModel):
     tags: list[str] | None = None
     auth: CollectionAuth | None = None
     variables: list[CollectionVariable] | None = Field(default=None, max_length=200)
+    pre_request_script: str | None = Field(default=None, max_length=100_000)
+    test_script: str | None = Field(default=None, max_length=100_000)
 
     @field_validator("variables")
     @classmethod
@@ -140,6 +142,8 @@ class CollectionResponse(BaseModel):
     tags: list[CollectionTagResponse] = Field(default_factory=list)
     auth: dict | None = None
     variables: list[dict] = Field(default_factory=list)
+    pre_request_script: str | None = None
+    test_script: str | None = None
 
     @field_validator("variables", mode="before")
     @classmethod

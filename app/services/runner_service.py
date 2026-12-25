@@ -48,7 +48,7 @@ class CollectionRunner:
         if collection.user_id != user.id:
             raise CollectionAccessDeniedError("You do not own this collection.")
         in_collection = list(self.db.execute(
-            select(Request).where(Request.collection_id == collection_id, Request.user_id == user.id).order_by(Request.created_at.asc())
+            select(Request).where(Request.collection_id == collection_id, Request.user_id == user.id)
         ).scalars())
         from app.services.folder_service import sidebar_order
         in_collection = sidebar_order(self.db, collection_id, in_collection, options.folder_id)

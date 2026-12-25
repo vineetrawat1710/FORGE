@@ -8,7 +8,7 @@ import { confirmDialog } from './ConfirmDialog'
 
 export type FolderSettingsTab = 'auth' | 'scripts'
 
-/** A folder's auth and scripts. Same dialog as the collection's "Variables & auth". */
+/** A folder's auth and scripts. Same dialog as the collection settings. */
 export function FolderSettingsModal({ folder, folders, collection, requests, initialTab = 'auth', onClose, onSaved, onOpenParent }: {
   folder: FolderItem
   folders: FolderItem[]

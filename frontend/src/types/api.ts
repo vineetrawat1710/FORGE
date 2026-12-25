@@ -10,6 +10,9 @@ export type CollectionSummary = {
   auth?: RequestAuthorization | null
   /** {{name}} values for every request in the collection (an active environment's value wins). */
   variables?: CollectionVariable[]
+  /** Run before every request in the collection, before folder scripts and the request's own. */
+  pre_request_script?: string | null
+  test_script?: string | null
 }
 
 /** A folder inside a collection. Folders nest (up to 5 deep) and have their own auth and scripts. */
@@ -23,6 +26,7 @@ export type FolderItem = {
   auth?: RequestAuthorization | null
   pre_request_script?: string | null
   test_script?: string | null
+  position?: number | null
   created_at?: string
 }
 
@@ -53,6 +57,8 @@ export type RequestItem = {
   method: string
   url: string
   collection_id?: string | null
+  /** Place among its siblings after a drag (null = not moved yet: oldest first, after the placed ones). */
+  position?: number | null
   folder_id?: string | null
   created_at?: string
   environment_id?: string | null

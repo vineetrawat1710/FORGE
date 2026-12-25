@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.folder import FolderCreate, FolderResponse, FolderUpdate
+from app.schemas.folder import FolderCreate, FolderResponse, FolderUpdate, PlaceFolder, PlaceRequest
 from app.schemas.user import UserResponse
 from app.services.folder_service import FolderService
 
@@ -25,6 +25,17 @@ def create_folder(payload: FolderCreate, current_user: UserResponse = Depends(ge
 @router.patch("/{folder_id}", response_model=FolderResponse)
 def update_folder(folder_id: UUID, payload: FolderUpdate, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
     return FolderService(db).update(current_user, folder_id, payload)
+
+
+@router.post("/{folder_id}/place", response_model=FolderResponse)
+def place_folder(folder_id: UUID, payload: PlaceFolder, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)):
+    return FolderService(db).place(current_user, folder_id, payload.collection_id, payload.parent_id, payload.before_id)
+
+
+@router.post("/requests/{request_id}/place")
+def place_request(request_id: UUID, payload: PlaceRequest, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    FolderService(db).place_request(current_user, request_id, payload.collection_id, payload.folder_id, payload.before_id)
+    return {"placed": True}
 
 
 @router.delete("/{folder_id}")

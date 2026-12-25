@@ -376,6 +376,7 @@ const PRE_SNIPPETS: Array<[string, string]> = [
   ['Set a request variable', "pm.variables.set('timestamp', Date.now())"],
   ['Add a header', "pm.request.headers.upsert({ key: 'X-Request-Id', value: String(Date.now()) })"],
   ['Log a message', "console.log('Sending', pm.request.method, pm.request.url.toString())"],
+  ['Fetch a token first', "pm.sendRequest({\n  url: pm.variables.replaceIn('{{base_url}}/login'),\n  method: 'POST',\n  header: { 'Content-Type': 'application/json' },\n  body: { mode: 'raw', raw: JSON.stringify({ username: 'user', password: pm.environment.get('password') }) }\n}, (err, res) => {\n  if (err) return console.error(err)\n  pm.environment.set('token', res.json().token)\n})"],
 ]
 
 export function ScriptEditor({ value, onChange, onAskAI }: { value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; onAskAI?: (prompt: string) => void }) {

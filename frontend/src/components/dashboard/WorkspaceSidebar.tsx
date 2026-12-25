@@ -3,7 +3,7 @@ import { CollectionActions, IMPORT_COLLECTION_EVENT, NEW_COLLECTION_EVENT } from
 import { useState, useEffect, useMemo } from 'react'
 import { openExample } from './ExampleModal'
 import type { CollectionSummary, ExampleSummary, FolderItem, RequestItem } from '../../types/api'
-import { childFolders, folderHeight, folderPath, MAX_FOLDER_DEPTH, subtreeIds } from '../../utils/folders'
+import { bySidebarOrder, childFolders, folderHeight, folderPath, MAX_FOLDER_DEPTH, subtreeIds } from '../../utils/folders'
 import { confirmDialog } from './ConfirmDialog'
 import { MoveToModal, type MoveTarget } from './MoveToModal'
 import { WORKSPACE_CHANGED_EVENT } from '../../utils/sampleCollection'
@@ -84,6 +84,8 @@ export function WorkspaceSidebar({
   const [moving, setMoving] = useState<MoveTarget | null>(null)
   const [dragging, setDragging] = useState<{ kind: 'request' | 'folder'; id: string } | null>(null)
   const [dropOn, setDropOn] = useState<string | null>(null)
+  // reorder: a line above or below the row the dragged item will land next to
+  const [dropLine, setDropLine] = useState<{ id: string; edge: 'before' | 'after' } | null>(null)
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null)
   const [modalInputValue, setModalInputValue] = useState('')
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
@@ -231,12 +233,12 @@ export function WorkspaceSidebar({
       if (item.kind === 'request') {
         const request = requests.find(r => r.id === item.id)
         if (!request || (request.collection_id === collectionId && (request.folder_id || null) === folderId)) return
-        await api.requests.update(item.id, { collection_id: collectionId, folder_id: folderId })
+        await api.folders.placeRequest(item.id, { collection_id: collectionId, folder_id: folderId, before_id: null })  // at the bottom
         onRequestsChanged?.({ moved: [{ id: item.id, collection_id: collectionId, folder_id: folderId }] })
       } else {
         const folder = folders.find(f => f.id === item.id)
         if (!folder || (folder.collection_id === collectionId && (folder.parent_id || null) === folderId) || folder.id === folderId) return
-        await api.folders.update(item.id, { parent_id: folderId, collection_id: collectionId })
+        await api.folders.place(item.id, { collection_id: collectionId, parent_id: folderId, before_id: null })  // at the bottom
         if (folder.collection_id !== collectionId) {
           const ids = subtreeIds(folders, folder.id)
           onRequestsChanged?.({ moved: requests.filter(r => r.folder_id && ids.has(r.folder_id)).map(r => ({ id: r.id, collection_id: collectionId, folder_id: r.folder_id || null })) })
@@ -260,12 +262,12 @@ export function WorkspaceSidebar({
   }
 
   const dropProps = (key: string, collectionId: string, folderId: string | null) => ({
-    onDragOver: (e: React.DragEvent) => { if (canDrop(collectionId, folderId)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; if (dropOn !== key) setDropOn(key) } },
+    onDragOver: (e: React.DragEvent) => { if (canDrop(collectionId, folderId)) { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'; if (dropOn !== key) setDropOn(key); if (dropLine) setDropLine(null) } },
     onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropOn(prev => prev === key ? null : prev) },
     onDrop: (e: React.DragEvent) => {
       e.preventDefault(); e.stopPropagation()
       const item = dragging
-      setDragging(null); setDropOn(null)
+      setDragging(null); setDropOn(null); setDropLine(null)
       if (item && canDrop(collectionId, folderId)) void moveTo(item, collectionId, folderId)
     },
   })
@@ -273,8 +275,73 @@ export function WorkspaceSidebar({
   const dragProps = (kind: 'request' | 'folder', id: string) => ({
     draggable: true,
     onDragStart: (e: React.DragEvent) => { e.stopPropagation(); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', id); setDragging({ kind, id }); setMenuOpenId(null) },
-    onDragEnd: () => { setDragging(null); setDropOn(null) },
+    onDragEnd: () => { setDragging(null); setDropOn(null); setDropLine(null) },
   })
+
+  /** Drop next to a sibling: `before_id` is the sibling it lands in front of (null = last). */
+  const place = async (item: { kind: 'request' | 'folder'; id: string }, collectionId: string, parentId: string | null, target: { id: string }, edge: 'before' | 'after', siblings: { id: string }[]) => {
+    const rest = siblings.filter(s => s.id !== item.id)
+    const at = rest.findIndex(s => s.id === target.id)
+    const beforeId = edge === 'before' ? target.id : (rest[at + 1]?.id ?? null)
+    const current = siblings.map(s => s.id)
+    const next = rest.map(s => s.id)
+    next.splice(beforeId ? next.indexOf(beforeId) : next.length, 0, item.id)
+    try {
+      if (item.kind === 'request') {
+        const request = requests.find(r => r.id === item.id)
+        const sameParent = request && request.collection_id === collectionId && (request.folder_id || null) === parentId
+        if (sameParent && current.join() === next.join()) return  // dropped where it already was
+        await api.folders.placeRequest(item.id, { collection_id: collectionId, folder_id: parentId, before_id: beforeId })
+        if (!sameParent) onRequestsChanged?.({ moved: [{ id: item.id, collection_id: collectionId, folder_id: parentId }] })
+      } else {
+        const folder = folders.find(f => f.id === item.id)
+        const sameParent = folder && folder.collection_id === collectionId && (folder.parent_id || null) === parentId
+        if (sameParent && current.join() === next.join()) return
+        await api.folders.place(item.id, { collection_id: collectionId, parent_id: parentId, before_id: beforeId })
+        if (folder && folder.collection_id !== collectionId) {
+          const ids = subtreeIds(folders, folder.id)
+          onRequestsChanged?.({ moved: requests.filter(r => r.folder_id && ids.has(r.folder_id)).map(r => ({ id: r.id, collection_id: collectionId, folder_id: r.folder_id || null })) })
+        }
+      }
+      if (parentId) openFolder(parentId)
+      onRefresh?.()
+    } catch (err: any) {
+      alert(err.message || 'Could not move it.')
+    }
+  }
+
+  /** Reorder handlers for a row: the top half drops before it, the bottom half after it.
+   *  `edgeOnly` (folder headings): only the outer quarter reorders, the middle drops into the folder. */
+  const reorderProps = (kind: 'request' | 'folder', target: { id: string }, collectionId: string, parentId: string | null, siblings: () => { id: string }[], edgeOnly = false) => {
+    const edgeAt = (e: React.DragEvent): 'before' | 'after' | null => {
+      const box = (e.currentTarget as HTMLElement).getBoundingClientRect()
+      const y = (e.clientY - box.top) / Math.max(1, box.height)
+      if (!edgeOnly) return y < 0.5 ? 'before' : 'after'
+      return y < 0.28 ? 'before' : y > 0.72 ? 'after' : null
+    }
+    const allowed = () => !!dragging && dragging.kind === kind && dragging.id !== target.id && canDrop(collectionId, parentId)
+    return {
+      onDragOver: (e: React.DragEvent) => {
+        if (!allowed()) return
+        const edge = edgeAt(e)
+        if (!edge) { if (dropLine?.id === target.id) setDropLine(null); return }  // middle of a folder: "into" is handled by the folder
+        e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move'
+        if (dropOn) setDropOn(null)
+        if (dropLine?.id !== target.id || dropLine.edge !== edge) setDropLine({ id: target.id, edge })
+      },
+      onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setDropLine(prev => prev?.id === target.id ? null : prev) },
+      onDrop: (e: React.DragEvent) => {
+        if (!allowed()) return
+        const edge = edgeAt(e)
+        if (!edge) return
+        e.preventDefault(); e.stopPropagation()
+        const item = dragging!
+        setDragging(null); setDropOn(null); setDropLine(null)
+        void place(item, collectionId, parentId, target, edge, siblings())
+      },
+    }
+  }
+  const lineClass = (id: string) => dropLine?.id === id ? ` drop-${dropLine.edge}` : ''
 
   const openCreateModal = () => {
     setModalInputValue('')
@@ -341,12 +408,14 @@ export function WorkspaceSidebar({
   const requestsIn = (collectionId: string, folderId: string | null) => (byCollection.get(collectionId) || []).filter(r => {
     const own = r.folder_id && folderIds.has(r.folder_id) && folders.find(f => f.id === r.folder_id)?.collection_id === collectionId ? r.folder_id : null
     return own === folderId
-  }).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+  }).sort(bySidebarOrder)
 
-  const requestRow = (item: RequestItem, depth: number) => {
+  const requestRow = (item: RequestItem, depth: number, parentId: string | null = null) => {
     const exampleCount = (examplesByRequest.get(item.id) || []).length
     const shift = depth * INDENT
-    return <div key={item.id} className={`explorer-request-container ${dragging?.id === item.id ? 'dragging' : ''}`} style={{ position: 'relative' }} {...(item.collection_id ? dragProps('request', item.id) : {})}>
+    const collectionId = item.collection_id
+    return <div key={item.id} className={`explorer-request-container ${dragging?.id === item.id ? 'dragging' : ''}${lineClass(item.id)}`} style={{ position: 'relative' }}
+      {...(collectionId ? { ...dragProps('request', item.id), ...reorderProps('request', item, collectionId, parentId, () => requestsIn(collectionId, parentId)) } : {})}>
       {exampleCount > 0 && <button type="button" className={`example-toggle ${openExamples.has(item.id) ? 'open' : ''}`} aria-expanded={openExamples.has(item.id)} style={shift ? { left: 8 + shift } : undefined}
         aria-label={`${openExamples.has(item.id) ? 'Hide' : 'Show'} ${exampleCount} saved example${exampleCount === 1 ? '' : 's'} of ${item.name}`}
         onClick={() => toggleExamples(item.id)}><ChevronDown size={12} /></button>}
@@ -382,7 +451,7 @@ export function WorkspaceSidebar({
   /** A collection's or folder's contents: folders first, then its requests. */
   const contents = (collectionId: string, parentId: string | null, depth: number) => <>
     {childFolders(folders, collectionId, parentId).map(folder => folderNode(folder, depth))}
-    {requestsIn(collectionId, parentId).map(item => requestRow(item, depth))}
+    {requestsIn(collectionId, parentId).map(item => requestRow(item, depth, parentId))}
   </>
 
   const folderNode = (folder: FolderItem, depth: number) => {
@@ -391,10 +460,11 @@ export function WorkspaceSidebar({
     const key = `folder:${folder.id}`
     const count = requests.filter(r => r.folder_id === folder.id).length + folders.filter(f => f.parent_id === folder.id).length
     const Icon = open ? FolderOpen : Folder
-    return <div className={`explorer-group explorer-folder ${open ? '' : 'collapsed'} ${dropOn === key ? 'drop-target' : ''} ${dragging?.id === folder.id ? 'dragging' : ''}`} key={folder.id}
+    return <div className={`explorer-group explorer-folder ${open ? '' : 'collapsed'} ${dropOn === key ? 'drop-target' : ''} ${dragging?.id === folder.id ? 'dragging' : ''}${lineClass(folder.id)}`} key={folder.id}
       {...dropProps(key, folder.collection_id, folder.id)}>
       <button className={`explorer-group-heading ${menuOpenId === folder.id ? 'menu-open' : ''}`} type="button" onClick={() => openFolder(folder.id, !open)} title={folder.name}
         aria-expanded={open} {...dragProps('folder', folder.id)}
+        {...reorderProps('folder', folder, folder.collection_id, folder.parent_id || null, () => childFolders(folders, folder.collection_id, folder.parent_id || null), true)}
         style={{ display: 'flex', alignItems: 'center', width: '100%', paddingRight: '8px', paddingLeft: `${10 + level * INDENT}px`, position: 'relative' }}>
         <Icon size={14} style={{ marginRight: '6px', color: 'var(--muted)', flexShrink: 0 }} />
         <div style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{folder.name}</div>
@@ -446,6 +516,8 @@ export function WorkspaceSidebar({
       .ctx-menu-item:focus-visible { outline: 1px solid var(--accent); background: var(--surface-2); }
       .explorer-heading:after { display: none !important; }
       .explorer-request-container.dragging, .explorer-folder.dragging > .explorer-group-heading { opacity: .45; }
+      .explorer-request-container.drop-before, .explorer-folder.drop-before > .explorer-group-heading { box-shadow: inset 0 2px 0 var(--accent); }
+      .explorer-request-container.drop-after, .explorer-folder.drop-after > .explorer-group-heading { box-shadow: inset 0 -2px 0 var(--accent); }
       .explorer-group.drop-target > .explorer-group-heading { background: color-mix(in srgb, var(--accent) 8%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 4px; color: var(--bright); }
       .explorer-folder > .explorer-group-heading { font-weight: 500; }
       .explorer-folder-empty { padding: 4px 8px 6px; font-size: 11px; color: var(--muted); }
@@ -541,7 +613,7 @@ export function WorkspaceSidebar({
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => openNewFolder(collection.id, null)}>Add folder</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onRunCollection?.(collection.id); setMenuOpenId(null) }}>Run collection</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMockCollection?.(collection.id); setMenuOpenId(null) }}>Mock collection</div>
-                  <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOpenCollectionSettings?.(collection.id); setMenuOpenId(null) }}>Variables &amp; auth</div>
+                  <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOpenCollectionSettings?.(collection.id); setMenuOpenId(null) }}>Variables, auth &amp; scripts</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => openEditModal(collection.id, collection.name)}>Rename</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { handleExport(collection.id, collection.name); setMenuOpenId(null); }}>Export collection</div>
                   <div className="ctx-menu-item danger" tabIndex={0} onClick={() => openDeleteModal(collection.id)}>Delete</div>

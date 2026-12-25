@@ -50,6 +50,9 @@ class CollectionService:
         tags = data.pop("tags", None)
         if "variables" in data:
             data["variables"] = data["variables"] or None
+        for field in ("pre_request_script", "test_script"):
+            if field in data:
+                data[field] = data[field] if data[field] and data[field].strip() else None
         for key, value in data.items():
             setattr(collection, key, value)
         self.db.commit()

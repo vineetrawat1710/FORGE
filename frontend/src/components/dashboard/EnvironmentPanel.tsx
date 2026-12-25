@@ -1,6 +1,6 @@
-import { useState, useCallback, useMemo, useEffect } from 'react'
+import { useState, useCallback, useMemo, useEffect, useRef } from 'react'
 import { GlobalsCard } from './GlobalsCard'
-import { Plus, Trash2, Edit2, Search, Check, MoreVertical, Filter, Eye, EyeOff, Lock } from 'lucide-react'
+import { Plus, Trash2, Edit2, Search, Check, MoreVertical, Filter, Eye, EyeOff, Lock, Upload, Download } from 'lucide-react'
 import { confirmDialog } from './ConfirmDialog'
 import type { EnvironmentSummary, EnvironmentDetail, EnvironmentVariable } from '../../types/api'
 import { api } from '../../api'
@@ -44,6 +44,44 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
   const [createVars, setCreateVars] = useState<{ key: string; value: string; secret: boolean }[]>(STARTER_VARS)
   const startCreating = () => { setIsCreating(true); setIsRenaming(false); setCreateName(''); setCreateVars(STARTER_VARS()); setError('') }
   const [isRenaming, setIsRenaming] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
+  const [importNote, setImportNote] = useState('')
+
+  // Postman environment files (.postman_environment.json): bring one in, or download the open one
+  const importFile = async (file: File | undefined) => {
+    if (!file) return
+    setError(''); setImportNote('')
+    try {
+      const made = await api.imports.environment(await file.text())
+      await onRefresh()
+      setIsCreating(false)
+      setSelectedId(made.environment_id)
+      setImportNote(`Imported "${file.name}". ${(made.notes || []).join(' ')}`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not import that file.')
+    } finally {
+      if (fileInput.current) fileInput.current.value = ''
+    }
+  }
+  const exportEnv = async () => {
+    if (!selectedEnv) return
+    const hasSecrets = Object.values(selectedDetail?.variables || {}).some(v => (v as EnvironmentVariable)?.secret)
+    const withSecrets = hasSecrets && await confirmDialog({
+      title: 'Include secret values?',
+      message: 'This environment has secret variables. Leave them out and the file has their names with empty values, which is safer to share.',
+      confirmLabel: 'Include secrets', cancelLabel: 'Leave them out',
+    })
+    try {
+      const res = await api.exports.environment(selectedEnv.id, withSecrets)
+      const url = URL.createObjectURL(new Blob([res.content], { type: 'application/json' }))
+      const a = document.createElement('a')
+      a.href = url; a.download = res.filename
+      document.body.appendChild(a); a.click(); a.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not export the environment.')
+    }
+  }
   const [renameValue, setRenameValue] = useState('')
   const [activeTab, setActiveTab] = useState<'overview' | 'variables'>('overview')
 
@@ -248,6 +286,15 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
             <h1 style={{ fontSize: '22px', fontWeight: 700, margin: '0 0 8px 0' }}>Environments</h1>
             <p style={{ margin: 0, color: 'var(--muted)', fontSize: '13px' }}>Manage your environments and their variables</p>
           </div>
+          <div style={{ display: 'flex', gap: '8px' }}>
+          <input ref={fileInput} type="file" accept=".json,application/json" hidden onChange={e => void importFile(e.target.files?.[0])} />
+          <button
+            onClick={() => fileInput.current?.click()}
+            title="Import a Postman environment file (.postman_environment.json)"
+            style={{ display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 14px', background: 'var(--surface)', color: 'var(--bright)', border: '1px solid var(--border)', borderRadius: '6px', fontSize: '13px', fontWeight: 500, cursor: 'pointer' }}
+          >
+            <Upload size={15} /> Import
+          </button>
           <button 
             className="primary-button" 
             onClick={startCreating}
@@ -255,7 +302,10 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
           >
             <Plus size={16} /> New environment
           </button>
+          </div>
         </div>
+        {importNote && <div role="status" style={{ margin: '-12px 0 16px', fontSize: '12px', color: 'var(--muted)' }}>{importNote}</div>}
+        {error && environments.length === 0 && !isCreating && <div role="alert" style={{ margin: '-12px 0 16px', fontSize: '12px', color: '#e05a5a' }}>{error}</div>}
 
         <GlobalsCard />
 
@@ -269,7 +319,7 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                 <li><span>Secrets</span>tokens and passwords can be masked on screen</li>
                 <li><span>Order</span>an environment's value wins over a global with the same name</li>
               </ul>
-              <p className="es-hint">Use <b>New environment</b> above to make the first one.</p>
+              <p className="es-hint">Use <b>New environment</b> above to make the first one, or <b>Import</b> a Postman environment file.</p>
             </div>
             <div className="es-ghost" aria-hidden="true">
               <div className="es-ghost-head"><strong>Staging</strong><span>3 variables</span><span className="es-sample">Sample</span></div>
@@ -462,6 +512,13 @@ export function EnvironmentPanel({ environments, onRefresh }: EnvironmentPanelPr
                         onClick={() => { setRenameValue(selectedEnv.name); setIsRenaming(true); }}
                       >
                         <Edit2 size={14} /> Rename
+                      </button>
+                      <button
+                        style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500, color: 'var(--bright)' }}
+                        onClick={() => void exportEnv()}
+                        title="Download as a Postman environment file"
+                      >
+                        <Download size={14} /> Export
                       </button>
                       <button 
                         style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', background: 'var(--surface)', border: '1px solid color-mix(in srgb, #dc2626 35%, var(--border))', color: '#dc2626', borderRadius: '4px', padding: '6px 12px', cursor: 'pointer', fontWeight: 500 }}

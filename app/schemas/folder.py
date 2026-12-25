@@ -38,6 +38,24 @@ class FolderUpdate(BaseModel):
     _trim_name = field_validator("name", "description", mode="before")(classmethod(lambda cls, v: _trim(v)))
 
 
+class PlaceFolder(BaseModel):
+    """Where a dragged folder lands: under parent_id (null = top of the collection), before before_id (null = last)."""
+    model_config = ConfigDict(extra="forbid")
+
+    collection_id: UUID
+    parent_id: UUID | None = None
+    before_id: UUID | None = None
+
+
+class PlaceRequest(BaseModel):
+    """Where a dragged request lands: in folder_id (null = top of the collection), before before_id (null = last)."""
+    model_config = ConfigDict(extra="forbid")
+
+    collection_id: UUID
+    folder_id: UUID | None = None
+    before_id: UUID | None = None
+
+
 class FolderResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -49,5 +67,6 @@ class FolderResponse(BaseModel):
     auth: dict | None
     pre_request_script: str | None
     test_script: str | None
+    position: float | None = None
     created_at: datetime
     updated_at: datetime

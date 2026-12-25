@@ -11,7 +11,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Awaitable, Callable, Literal
 
 logger = logging.getLogger("app.scripting")
 
@@ -40,6 +40,8 @@ class ScriptResult:
     error: str | None = None
     next_request_set: bool = False  # setNextRequest() was called (collection runner flow control)
     next_request: str | None = None  # None with next_request_set = stop the run
+    send_calls: list[dict[str, Any]] = field(default_factory=list)  # pm.sendRequest calls that still need an answer
+    sent: int = 0  # how many pm.sendRequest calls Forge made for this script
 
     @property
     def passed(self) -> int:
@@ -70,6 +72,7 @@ def run_script(
     iteration: int = 0,
     iteration_count: int = 1,
     timeout_seconds: float = SCRIPT_TIMEOUT_SECONDS,
+    send_answers: list[dict[str, Any]] | None = None,
 ) -> ScriptResult:
     """Run one script synchronously. Never raises for script problems: they come back in `error`."""
     if len(script) > MAX_SCRIPT_CHARS:
@@ -91,6 +94,7 @@ def run_script(
         "iteration_data": iteration_data or {},
         "iteration": iteration,
         "iteration_count": iteration_count,
+        "send_answers": send_answers or [],
     }
 
     from py_mini_racer import MiniRacer  # imported lazily: V8 startup is only paid when a script exists
@@ -129,9 +133,36 @@ def run_script(
         error=data.get("error"),
         next_request_set=bool(data.get("next_request_set")),
         next_request=data.get("next_request"),
+        send_calls=[c for c in data.get("send_calls") or [] if isinstance(c, dict)],
     )
 
 
-async def run_script_async(phase: Phase, script: str, **kwargs: Any) -> ScriptResult:
-    """Run a script off the event loop so a slow script never blocks other requests."""
-    return await asyncio.to_thread(run_script, phase, script, **kwargs)
+MAX_SEND_REQUESTS = 10  # pm.sendRequest calls per script
+MAX_SEND_ROUNDS = 6
+
+
+async def run_script_async(phase: Phase, script: str, *, send_request: Callable[[dict[str, Any]], Awaitable[dict[str, Any]]] | None = None, **kwargs: Any) -> ScriptResult:
+    """Run a script off the event loop so a slow script never blocks other requests.
+
+    pm.sendRequest: the sandbox has no network, so the script runs in rounds. Each round reports the calls it
+    could not answer; `send_request` sends them and the script runs again with the answers, until no new call
+    is made. Only the last round's effects count (tests, variables, logs)."""
+    answers: list[dict[str, Any]] = []
+    result = await asyncio.to_thread(run_script, phase, script, send_answers=answers, **kwargs)
+    rounds = 1
+    while result.send_calls and rounds < MAX_SEND_ROUNDS:
+        if len(answers) >= MAX_SEND_REQUESTS:
+            result.error = result.error or f"pm.sendRequest: a script can send at most {MAX_SEND_REQUESTS} requests."
+            break
+        for call in result.send_calls[: MAX_SEND_REQUESTS - len(answers)]:
+            if send_request is None:
+                answers.append({"error": "pm.sendRequest is not available here."})
+            else:
+                try:
+                    answers.append(await send_request(call))
+                except Exception as exc:  # a failed send is the callback's error, never a crash
+                    answers.append({"error": str(exc) or type(exc).__name__})
+        result = await asyncio.to_thread(run_script, phase, script, send_answers=answers, **kwargs)
+        rounds += 1
+    result.sent = len(answers)
+    return result
