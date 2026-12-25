@@ -12,6 +12,8 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+import logging
+
 from app.core.exceptions import (
     CollectionAccessDeniedError,
     CollectionNotFoundError,
@@ -33,6 +35,9 @@ def _cell(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     return value if isinstance(value, str) else __import__("json").dumps(value)
+
+
+logger = logging.getLogger(__name__)
 
 
 class CollectionRunner:
@@ -79,7 +84,8 @@ class CollectionRunner:
         return collection, requests, iterations, self._environment(user, options)
 
     # ------------------------------------------------------------------ run
-    async def events(self, user: User, collection_id: UUID, options: CollectionRunRequest, planned=None) -> AsyncIterator[dict[str, Any]]:
+    async def events(self, user: User, collection_id: UUID, options: CollectionRunRequest, planned=None, *,
+                     source: str = "manual", monitor_id: UUID | None = None, save: bool = True) -> AsyncIterator[dict[str, Any]]:
         collection, requests, iterations, (use_env, env) = planned or self.plan(user, collection_id, options)
         active = env if use_env else self.execution_service._get_active_environment(user)
         summary = RunSummary(collection_id=collection.id, collection_name=collection.name, environment=active.name if active else None, iterations=iterations)
@@ -91,6 +97,7 @@ class CollectionRunner:
         names = {r.name: i for i, r in enumerate(requests)}
         sent = 0
         stop: str | None = None
+        saved_results: list[dict[str, Any]] = []
         for iteration in range(iterations):
             row = {str(k): _cell(v) for k, v in (options.data[iteration].items() if options.data else [])}
             index, hops = 0, 0
@@ -112,7 +119,9 @@ class CollectionRunner:
                 request_failed = item.error is not None or (item.status_code or 0) >= 400 or item.failed > 0
                 if item.error is not None or (item.status_code or 0) >= 400:
                     summary.failed_requests += 1
-                yield {"type": "result", **item.model_dump(mode="json")}
+                dumped = item.model_dump(mode="json")
+                saved_results.append(dumped)
+                yield {"type": "result", **dumped}
 
                 if options.stop_on_failure and request_failed:
                     stop = f"Stopped on failure: {item.name}"
@@ -134,17 +143,35 @@ class CollectionRunner:
 
         summary.duration_ms = round((time.monotonic() - started) * 1000, 1)
         summary.stopped_early = stop
-        yield {"type": "done", "summary": summary.model_dump(mode="json", exclude={"results"})}
+        done = summary.model_dump(mode="json", exclude={"results"})
+        if save:
+            # kept for the workspace, so teammates see it and old reports can be opened
+            from app.services.run_history import save_run
+            folder_name = None
+            if options.folder_id:
+                from app.models.folder import Folder
+                folder = self.db.get(Folder, options.folder_id)
+                folder_name = folder.name if folder else None
+            try:
+                run = save_run(self.db, user, done, saved_results, source=source, monitor_id=monitor_id,
+                               workspace_id=collection.workspace_id, folder_name=folder_name)
+                done["run_id"] = str(run.id)
+            except Exception:  # a run that worked is never reported as failed because saving it did not
+                logger.warning("Saving the run failed", exc_info=True)
+                self.db.rollback()
+        yield {"type": "done", "summary": done}
 
-    async def run(self, user: User, collection_id: UUID, options: CollectionRunRequest) -> RunSummary:
-        """Whole run as one summary (used by the AI)."""
+    async def run(self, user: User, collection_id: UUID, options: CollectionRunRequest, *, source: str = "ai",
+                  monitor_id: UUID | None = None) -> RunSummary:
+        """Whole run as one summary (the AI, monitors and API checks)."""
         summary: RunSummary | None = None
         results: list[RunResultItem] = []
-        async for event in self.events(user, collection_id, options):
+        async for event in self.events(user, collection_id, options, source=source, monitor_id=monitor_id):
             if event["type"] == "result":
                 results.append(RunResultItem.model_validate({k: v for k, v in event.items() if k != "type"}))
             elif event["type"] == "done":
-                summary = RunSummary.model_validate({**event["summary"], "results": []})
+                summary = RunSummary.model_validate({**{k: v for k, v in event["summary"].items() if k != "run_id"}, "results": []})
+                summary.run_id = event["summary"].get("run_id")
         assert summary is not None
         summary.results = results
         return summary

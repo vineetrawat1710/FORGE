@@ -52,6 +52,9 @@ from app.core.exceptions import (
 from app.core.logging import get_logger
 from app.routers.folder_router import router as folder_router
 from app.routers.workspace_router import router as workspace_router
+from app.routers.run_router import router as run_router
+from app.routers.check_router import router as check_router
+from app.routers.monitor_router import internal_router as monitor_internal_router, notifications_router, router as monitor_router
 from app.routers.collection_router import router as collection_router
 from app.routers.ai_router import router as ai_router
 from app.routers.import_export_router import router as import_export_router
@@ -182,7 +185,7 @@ class LoggingMiddleware(BaseHTTPMiddleware):
 class RequestTimeoutMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         timeout_seconds = settings.request_timeout_seconds
-        if request.url.path.startswith(("/api/v1/ai/agent", "/api/v1/ai/workspace-agent")) or request.url.path.endswith("/run"):
+        if request.url.path.startswith(("/api/v1/ai/agent", "/api/v1/ai/workspace-agent", "/api/v1/checks")) or request.url.path.endswith(("/run", "/explain")):
             # The agent makes several LLM calls plus real HTTP requests in one turn.
             timeout_seconds = max(timeout_seconds, settings.ai_agent_timeout_seconds)
         try:
@@ -345,6 +348,11 @@ app.include_router(relay_router)
 app.include_router(collection_router)
 app.include_router(folder_router)
 app.include_router(workspace_router)
+app.include_router(run_router)
+app.include_router(check_router)
+app.include_router(monitor_router)
+app.include_router(notifications_router)
+app.include_router(monitor_internal_router)
 app.include_router(request_router)
 app.include_router(history_router)
 app.include_router(import_export_router)

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FileUp, Play, Square, X } from 'lucide-react'
-import { runCollection, type RunEvent, type RunResult, type RunSummary } from '../../api'
-import type { CollectionSummary, EnvironmentSummary, FolderItem, RequestItem } from '../../types/api'
+import { ArrowDown, ArrowUp, FileUp, Play, Square, X } from 'lucide-react'
+import { api, runCollection, type RunEvent, type RunResult, type RunSummary } from '../../api'
+import type { CollectionSummary, EnvironmentSummary, FolderItem, RequestItem, RunReport, SavedRun } from '../../types/api'
+import { RunReportCard, RunResultList, SOURCE_LABEL, ago, fmtDuration } from './RunViews'
 import { flatFolders, folderPath, requestsInOrder } from '../../utils/folders'
 import { CollectionActions } from './EmptyBits'
 import { addSampleCollection } from '../../utils/sampleCollection'
@@ -42,26 +43,7 @@ function parseCsv(text: string): Record<string, string>[] {
   return body.map(r => Object.fromEntries(header.map((key, i) => [key.trim(), r[i] ?? ''])))
 }
 
-/** The last runs, kept in this browser (the server does not store runs). */
-type RecentRun = { at: string; collectionId: string; folderId: string | null; name: string; environment: string | null; total: number; failed: number; passed: number; testsFailed: number; durationMs: number; stopped: boolean }
-const RECENT_KEY = 'forge.recentRuns'
-const MAX_RECENT = 8
-function loadRecent(): RecentRun[] {
-  try { const v = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(v) ? v : [] } catch { return [] }
-}
-function saveRecent(runs: RecentRun[]) {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(runs.slice(0, MAX_RECENT))) } catch { /* storage full or blocked */ }
-}
 const testCount = (script?: string | null) => (script?.match(/pm\.test\(/g) || []).length
-const fmtDuration = (ms: number) => ms < 1000 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`
-function ago(iso: string): string {
-  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000)
-  if (s < 60) return 'just now'
-  if (s < 3600) return `${Math.floor(s / 60)} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
-  const d = Math.floor(s / 86400)
-  return d === 1 ? 'yesterday' : d < 7 ? `${d} days ago` : new Date(iso).toLocaleDateString()
-}
 
 function SampleButton() {
   const [busy, setBusy] = useState(false)
@@ -75,7 +57,6 @@ function SampleButton() {
   </>
 }
 
-const statusClass = (r: RunResult) => r.error || (r.status_code ?? 0) >= 400 || r.failed ? 'bad' : 'ok'
 
 export function RunnerPanel({ collections, requests, folders = [], environments, initialCollectionId, initialFolderId, onOpenRequest }: Props) {
   const [collectionId, setCollectionId] = useState(initialCollectionId || collections[0]?.id || '')
@@ -95,8 +76,11 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
   const [results, setResults] = useState<RunResult[]>([])
   const [summary, setSummary] = useState<RunSummary | null>(null)
   const [filter, setFilter] = useState<'all' | 'failed'>('all')
-  const [open, setOpen] = useState<Set<number>>(new Set())
-  const [recent, setRecent] = useState<RecentRun[]>(loadRecent)
+  const [recent, setRecent] = useState<SavedRun[]>([])
+  const [runId, setRunId] = useState<string | null>(null)
+  const [report, setReport] = useState<RunReport | null>(null)
+  /** Set while showing a saved run from Recent runs instead of the one just made. */
+  const [viewing, setViewing] = useState<SavedRun | null>(null)
   const abort = useRef<AbortController | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -114,6 +98,19 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
     setSelected(new Set(inCollection.map(r => r.id)))
   }, [inCollection])
   useEffect(() => () => abort.current?.abort(), [])
+  const loadRecent = () => api.runs.list({ limit: 12 }).then(setRecent).catch(() => { /* the list is a convenience */ })
+  useEffect(() => { void loadRecent() }, [])
+
+  const openSaved = async (run: SavedRun) => {
+    try {
+      const full = await api.runs.get(run.id)
+      setViewing(run); setRunId(run.id); setReport(full.ai_summary); setError(null); setFilter(full.failed_requests || full.tests_failed ? 'failed' : 'all')
+      setResults(full.results as RunResult[]); setTotal(full.results.length)
+      setSummary({ run_id: run.id, collection_name: full.collection_name, environment: full.environment, iterations: full.iterations, total_requests: full.total_requests,
+        failed_requests: full.failed_requests, tests_passed: full.tests_passed, tests_failed: full.tests_failed, duration_ms: full.duration_ms, stopped_early: full.stopped_early })
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not open that run.') }
+  }
+  const closeSaved = () => { setViewing(null); setResults([]); setSummary(null); setRunId(null); setReport(null); setError(null) }
 
   const byId = useMemo(() => new Map(inCollection.map(r => [r.id, r])), [inCollection])
   const runList = order.filter(id => selected.has(id) && byId.has(id))
@@ -147,7 +144,7 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
     if (!collectionId || !runList.length) return
     const controller = new AbortController()
     abort.current = controller
-    setRunning(true); setError(null); setResults([]); setSummary(null); setOpen(new Set()); setFilter('all')
+    setRunning(true); setError(null); setResults([]); setSummary(null); setFilter('all'); setViewing(null); setRunId(null); setReport(null)
     setTotal(runList.length * effectiveIterations)
     try {
       await runCollection(collectionId, {
@@ -162,14 +159,8 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
         if (event.type === 'result') setResults(prev => [...prev, event])
         else if (event.type === 'done') {
           setSummary(event.summary)
-          const folderName = folderId ? folders.find(f => f.id === folderId)?.name : null
-          const entry: RecentRun = {
-            at: new Date().toISOString(), collectionId, folderId: folderId || null,
-            name: [collections.find(c => c.id === collectionId)?.name || event.summary.collection_name, folderName].filter(Boolean).join(' / '),
-            environment: event.summary.environment, total: event.summary.total_requests, failed: event.summary.failed_requests,
-            passed: event.summary.tests_passed, testsFailed: event.summary.tests_failed, durationMs: event.summary.duration_ms, stopped: !!event.summary.stopped_early,
-          }
-          setRecent(prev => { const next = [entry, ...prev].slice(0, MAX_RECENT); saveRecent(next); return next })
+          setRunId(event.summary.run_id || null)
+          void loadRecent()
         }
         else if (event.type === 'error') setError(event.message)
       }, controller.signal)
@@ -186,9 +177,9 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
   const passed = results.reduce((n, r) => n + r.passed, 0)
   const failedTests = results.reduce((n, r) => n + r.failed, 0)
   const failedRequests = results.filter(r => r.error || (r.status_code ?? 0) >= 400).length
-  const shown = results.map((r, i) => [r, i] as const).filter(([r]) => filter === 'all' || statusClass(r) === 'bad')
   const progress = total ? Math.min(100, Math.round((results.length / total) * 100)) : 0
   const idle = !results.length && !running && !error && !summary
+  const recentHere = recent.filter(r => !r.collection_id || collections.some(c => c.id === r.collection_id))
   const envLabel = environment === 'none' ? 'No environment' : environment === 'active' ? (environments.find(e => e.is_active) ? `${environments.find(e => e.is_active)!.name} (active environment)` : 'No active environment') : `${environments.find(e => e.id === environment)?.name || 'Chosen'} environment`
 
   return (
@@ -381,24 +372,34 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
               </div>
             </div>
           )}
-          {idle && recent.some(r => collections.some(c => c.id === r.collectionId)) && (
+          {idle && recentHere.length > 0 && (
             <div className="runner-card recent">
-              <div className="runner-card-head"><strong>Recent runs</strong><span>in this browser</span></div>
+              <div className="runner-card-head"><strong>Recent runs</strong><span>everyone in this workspace · open one to see its report</span></div>
               <ul className="runner-recent">
-                {recent.filter(r => collections.some(c => c.id === r.collectionId)).map(r => {
-                  const bad = r.failed > 0 || r.testsFailed > 0
-                  return <li key={r.at}>
-                    <button type="button" title="Set the runner up like this run" onClick={() => { setCollectionId(r.collectionId); setFolderId(r.folderId && folders.some(f => f.id === r.folderId) ? r.folderId : '') }}>
+                {recentHere.map(r => {
+                  const bad = !r.passed
+                  return <li key={r.id}>
+                    <button type="button" title="Open this run's report" onClick={() => void openSaved(r)}>
                       <span className={`es-mark ${bad ? 'bad' : 'ok'}`}>{bad ? '✕' : '✓'}</span>
-                      <span className="runner-recent-name">{r.name}{r.environment ? <small> · {r.environment}</small> : null}</span>
-                      <span className="runner-recent-stat">{r.total} request{r.total === 1 ? '' : 's'}{r.failed ? <em className="bad"> · {r.failed} failed</em> : null}</span>
-                      <span className="runner-recent-stat">{r.passed + r.testsFailed ? <>{r.passed} passed{r.testsFailed ? <em className="bad"> · {r.testsFailed} failed</em> : null}</> : 'no tests'}</span>
-                      <span className="runner-recent-stat">{fmtDuration(r.durationMs)}</span>
-                      <span className="runner-recent-when">{r.stopped ? 'stopped · ' : ''}{ago(r.at)}</span>
+                      <span className="runner-recent-name">{[r.collection_name, r.folder_name].filter(Boolean).join(' / ')}{r.environment ? <small> · {r.environment}</small> : null}</span>
+                      <span className="runner-recent-src">{SOURCE_LABEL[r.source]}{r.run_by ? ` · ${r.run_by}` : ''}</span>
+                      <span className="runner-recent-stat">{r.total_requests} request{r.total_requests === 1 ? '' : 's'}{r.failed_requests ? <em className="bad"> · {r.failed_requests} failed</em> : null}</span>
+                      <span className="runner-recent-stat">{r.tests_passed + r.tests_failed ? <>{r.tests_passed} passed{r.tests_failed ? <em className="bad"> · {r.tests_failed} failed</em> : null}</> : 'no tests'}</span>
+                      <span className="runner-recent-stat">{fmtDuration(r.duration_ms)}</span>
+                      <span className="runner-recent-when">{r.stopped_early ? 'stopped · ' : ''}{ago(r.created_at)}</span>
                     </button>
                   </li>
                 })}
               </ul>
+            </div>
+          )}
+          {viewing && (
+            <div className="runner-viewing">
+              <span>Saved run · {SOURCE_LABEL[viewing.source]}{viewing.run_by ? ` by ${viewing.run_by}` : ''} · {new Date(viewing.created_at).toLocaleString()}</span>
+              {viewing.collection_id && collections.some(c => c.id === viewing.collection_id) && (
+                <button type="button" onClick={() => { setCollectionId(viewing.collection_id!); setFolderId(''); closeSaved() }}>Run it again</button>
+              )}
+              <button type="button" onClick={closeSaved}>Back</button>
             </div>
           )}
           {error && <div className="runner-banner bad">{error}</div>}
@@ -424,40 +425,9 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
                 <button type="button" className={filter === 'all' ? 'active' : ''} onClick={() => setFilter('all')}>All</button>
                 <button type="button" className={filter === 'failed' ? 'active' : ''} onClick={() => setFilter('failed')}>Failed only</button>
               </div>
-              <ul className="runner-list">
-                {shown.map(([r, i]) => {
-                  const expandable = r.tests.length > 0 || !!r.error || !!r.script_error
-                  const isOpen = open.has(i)
-                  const saved = byId.get(r.request_id)
-                  return (
-                    <li key={i} className={statusClass(r)}>
-                      <button type="button" className="runner-item" disabled={!expandable}
-                        onClick={() => setOpen(prev => { const next = new Set(prev); if (next.has(i)) next.delete(i); else next.add(i); return next })}>
-                        {expandable ? (isOpen ? <ChevronDown size={13} /> : <ChevronRight size={13} />) : <span className="runner-spacer" />}
-                        {effectiveIterations > 1 && <span className="runner-iter">#{r.iteration + 1}</span>}
-                        <span className={`runner-method m-${r.method.toLowerCase()}`}>{r.method}</span>
-                        <span className="runner-name">{r.name}</span>
-                        <span className="runner-status">{r.status_code ?? (r.error ? 'Not sent' : '—')}</span>
-                        <span className="runner-time">{Math.round(r.duration_ms)} ms</span>
-                        {r.tests.length > 0 && <span className={`runner-tests ${r.failed ? 'bad' : 'ok'}`}>{r.passed}/{r.tests.length}</span>}
-                      </button>
-                      {isOpen && (
-                        <div className="runner-detail">
-                          {r.error && <p className="runner-error-text">{r.error}</p>}
-                          {r.script_error && <p className="runner-error-text">Script error: {r.script_error}</p>}
-                          {r.tests.map((t, k) => (
-                            <div key={k} className={`runner-test ${t.skipped ? 'skip' : t.passed ? 'ok' : 'bad'}`}>
-                              <span>{t.skipped ? 'SKIP' : t.passed ? 'PASS' : 'FAIL'}</span>
-                              <div><strong>{t.name}</strong>{t.error && <code>{t.error}</code>}</div>
-                            </div>
-                          ))}
-                          {saved && onOpenRequest && <button type="button" className="runner-open" onClick={() => onOpenRequest(saved)}>Open request</button>}
-                        </div>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
+              {!running && summary && <RunReportCard runId={runId} report={report} failing={!!(failedRequests || failedTests)} onReport={setReport} />}
+              <RunResultList results={results} filter={filter} showIteration={(summary?.iterations ?? effectiveIterations) > 1}
+                onOpen={onOpenRequest ? (id => { const saved = requests.find(r => r.id === id); if (saved) onOpenRequest(saved) }) : undefined} />
             </>
           )}
         </section>

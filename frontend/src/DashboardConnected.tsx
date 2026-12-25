@@ -11,6 +11,8 @@ import { RequestWorkspace } from './components/dashboard/RequestWorkspace'
 import { ExecutionDetailView } from './components/dashboard/ExecutionDetailView'
 import { RunnerPanel } from './components/dashboard/RunnerPanel'
 import { MocksPanel } from './components/dashboard/MocksPanel'
+import { ApiCheckPanel } from './components/dashboard/ApiCheckPanel'
+import { MonitorsPanel } from './components/dashboard/MonitorsPanel'
 import { ForgeAIPanel } from './components/dashboard/ForgeAIPanel'
 import { ConfirmHost, confirmDialog } from './components/dashboard/ConfirmDialog'
 import { TopNavigation } from './components/dashboard/TopNavigation'
@@ -47,6 +49,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
   const [folderSettingsId, setFolderSettingsId] = useState<string | null>(null)
   const [runnerFolderId, setRunnerFolderId] = useState<string | null>(null)
   const [runnerKey, setRunnerKey] = useState(0)
+  const [monitorCollectionId, setMonitorCollectionId] = useState<string | null>(null)
+  const [monitorKey, setMonitorKey] = useState(0)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
   const team = useWorkspaceState(onSwitchWorkspace)
@@ -388,6 +392,11 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         if (section) setSettingsSection({ key: section, at: Date.now() })
         setActiveNav(page); setActiveHistoryId(null)
       }}
+      onNotification={item => {
+        // an alert from another team opens that workspace; otherwise the monitors page
+        if (item.workspace_id && team.current && item.workspace_id !== team.current.id) { void pickWorkspace(item.workspace_id); return }
+        setMonitorCollectionId(null); setMonitorKey(k => k + 1); setActiveNav('Monitors'); setActiveHistoryId(null)
+      }}
       onToggleTheme={() => setLightTheme(value => !value)}
       onToggleAI={() => setAiOpen(value => !value)}
       onLogout={confirmLogout}
@@ -430,6 +439,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         onRequestsChanged={requestEditor.syncRequests}
         onMoveCollection={(id, name, mode) => setMoveDialog({ kind: 'collection', item: { id, name }, mode })}
         onMockCollection={id => { setMockCollectionId(id); setActiveNav('Mocks'); setActiveHistoryId(null) }}
+        onMonitorCollection={id => { setMonitorCollectionId(id); setMonitorKey(k => k + 1); setActiveNav('Monitors'); setActiveHistoryId(null) }}
       />
       {activeNav === 'AI Assistant' ? (
         <ForgeAIPanel
@@ -452,6 +462,24 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           initialFolderId={runnerFolderId}
           environments={workspace.environments}
           initialCollectionId={runnerCollectionId}
+          onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
+        />
+      ) : activeNav === 'API Check' ? (
+        <ApiCheckPanel
+          requests={workspace.requests}
+          canEdit={team.canEdit}
+          onRefresh={workspace.load}
+          onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
+          onOpenMonitors={() => { setMonitorCollectionId(null); setMonitorKey(k => k + 1); setActiveNav('Monitors') }}
+        />
+      ) : activeNav === 'Monitors' ? (
+        <MonitorsPanel
+          key={monitorKey}
+          collections={workspace.collections}
+          environments={workspace.environments}
+          requests={workspace.requests}
+          canEdit={team.canEdit}
+          initialCollectionId={monitorCollectionId}
           onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
         />
       ) : activeNav === 'Mocks' ? (

@@ -61,17 +61,17 @@ def unfavorite_collection(collection_id: UUID, current_user: UserResponse = Depe
 async def run_collection(
     collection_id: UUID,
     payload: CollectionRunRequest,
+    helper: bool = False,
     current_user: UserResponse = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
-    runner = CollectionRunner(db)
-    planned = runner.plan(current_user, collection_id, payload)  # bad input fails here as a normal HTTP error
+    """With ?helper=true, requests to localhost go through the browser's Forge local helper (`relay` events)."""
+    from app.routers.streaming import with_relay
+    from app.services.execution_service import ExecutionService
+    CollectionRunner(db).plan(current_user, collection_id, payload)  # bad input fails here as a normal HTTP error
 
-    async def stream():
-        try:
-            async for event in runner.events(current_user, collection_id, payload, planned=planned):
-                yield json.dumps(event, default=str) + "\n"
-        except Exception:  # the status line is already sent: report the failure as a final event
-            yield json.dumps({"type": "error", "message": "The run failed unexpectedly."}) + "\n"
+    def events(relay):
+        runner = CollectionRunner(db, ExecutionService(db, relay=relay)) if relay else CollectionRunner(db)
+        return runner.events(current_user, collection_id, payload)
 
-    return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+    return with_relay(current_user.id, events, helper)

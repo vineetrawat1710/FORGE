@@ -1,4 +1,4 @@
-import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse, FolderItem, WorkspaceSummary, WorkspaceDetail, WorkspaceRole, WorkspaceMember, WorkspaceInvite, WorkspaceActivity, MyInvite, InvitePreview } from './types/api'
+import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse, FolderItem, WorkspaceSummary, WorkspaceDetail, WorkspaceRole, WorkspaceMember, WorkspaceInvite, WorkspaceActivity, MyInvite, InvitePreview, SavedRun, SavedRunDetail, RunReport, ApiCheck, ApiCheckSummary, ApiCheckFix, MonitorItem, NotificationItem } from './types/api'
 import { helperReady, helperSend, type RelayJob } from './localHelper'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -10,12 +10,13 @@ export const setCurrentWorkspaceId = (id: string | null) => { if (id) localStora
 export type ApiEnvelope<T> = { success?: boolean; data?: T; message?: string; request_id?: string }
 export type RunTest = { name: string; passed: boolean; skipped?: boolean; error?: string | null }
 export type RunResult = { iteration: number; request_id: string; name: string; method: string; url: string; status_code: number | null; duration_ms: number; response_size: number | null; error: string | null; script_error: string | null; tests: RunTest[]; passed: number; failed: number }
-export type RunSummary = { collection_name: string; environment: string | null; iterations: number; total_requests: number; failed_requests: number; tests_passed: number; tests_failed: number; duration_ms: number; stopped_early: string | null }
+export type RunSummary = { run_id?: string | null; collection_name: string; environment: string | null; iterations: number; total_requests: number; failed_requests: number; tests_passed: number; tests_failed: number; duration_ms: number; stopped_early: string | null }
 export type RunEvent =
   | { type: 'start'; collection: string; environment: string | null; iterations: number; requests: { id: string; name: string; method: string }[] }
   | ({ type: 'result' } & RunResult)
   | { type: 'done'; summary: RunSummary }
   | { type: 'error'; message: string }
+export type CheckEvent = RunEvent | { type: 'status'; message: string } | { type: 'report'; check: ApiCheck }
 export type Token = { access_token: string; refresh_token: string; token_type: string }
 type ErrorField = { field?: string; message?: string }
 type ValidationDetail = { loc?: Array<string | number>; msg?: string }
@@ -109,22 +110,25 @@ async function request<T>(path: string, options: ApiRequestOptions = {}): Promis
 
 const body = (value: unknown): RequestInit => ({ body: JSON.stringify(value) })
 
-/** Collection runner: POST, then read NDJSON events (start, result..., done) as they arrive. */
-export async function runCollection(
-  collectionId: string,
-  options: unknown,
-  onEvent: (event: RunEvent) => void,
+/** A streamed run (collection runner, API check): POST, then NDJSON events as they arrive. When the local helper
+ * is ready the server may also stream `relay` jobs (requests to localhost); the helper sends them from this computer. */
+export async function streamEvents<E>(
+  path: string,
+  payload: unknown,
+  onEvent: (event: E) => void,
   signal?: AbortSignal,
   retried = false,
 ): Promise<void> {
+  const useHelper = await helperReady().catch(() => false)
   const headers = new Headers({ 'Content-Type': 'application/json' })
   const access = localStorage.getItem('api_studio_access_token')
   if (access) headers.set('Authorization', `Bearer ${access}`)
   const ws = currentWorkspaceId()
   if (ws) headers.set('X-Workspace-Id', ws)
-  const response = await fetch(`${API_BASE}/api/v1/collections/${collectionId}/run`, { method: 'POST', headers, body: JSON.stringify(options), signal })
+  const url = `${API_BASE}${path}${useHelper ? (path.includes('?') ? '&' : '?') + 'helper=true' : ''}`
+  const response = await fetch(url, { method: 'POST', headers, body: JSON.stringify(payload), signal })
   if (!response.ok) {
-    if (response.status === 401 && !retried && await refreshAccessToken()) return runCollection(collectionId, options, onEvent, signal, true)
+    if (response.status === 401 && !retried && await refreshAccessToken()) return streamEvents(path, payload, onEvent, signal, true)
     throw new Error(errorMessage(await response.json().catch(() => ({}))))
   }
   const reader = response.body!.getReader()
@@ -137,10 +141,25 @@ export async function runCollection(
     while ((newline = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, newline).trim()
       buffer = buffer.slice(newline + 1)
-      if (line) onEvent(JSON.parse(line) as RunEvent)
+      if (!line) continue
+      const event = JSON.parse(line) as { type: string } & Record<string, unknown>
+      if (event.type === 'relay') {
+        const answer = await helperSend(event as unknown as RelayJob)
+        await request(`/api/v1/relay/${encodeURIComponent(String(event.id))}`, { method: 'POST', body: JSON.stringify(answer), timeoutMs: 60000 })
+      } else onEvent(event as unknown as E)
     }
     if (done) break
   }
+}
+
+/** Collection runner: start, result..., done (with the saved run's id). */
+export function runCollection(collectionId: string, options: unknown, onEvent: (event: RunEvent) => void, signal?: AbortSignal): Promise<void> {
+  return streamEvents<RunEvent>(`/api/v1/collections/${collectionId}/run`, options, onEvent, signal)
+}
+
+/** API check run: the runner's events, then `status` and the finished `report`. */
+export function runApiCheck(checkId: string, options: { values: Record<string, string>; include_destructive: boolean; only?: string[] | null }, onEvent: (event: CheckEvent) => void, signal?: AbortSignal): Promise<void> {
+  return streamEvents<CheckEvent>(`/api/v1/checks/${checkId}/run`, options, onEvent, signal)
 }
 /** Send through the Forge local helper: the server streams `relay` jobs for hops to localhost or the local
  * network, the helper sends them from this computer, and the answers go back to the same run. */
@@ -252,6 +271,36 @@ export const api = {
     replay: (id: string) => request(`/api/v1/history/${id}/replay`, { method: 'POST' }),
     remove: (id: string) => request(`/api/v1/history/${id}`, { method: 'DELETE' }),
     clear: (failedOnly = false) => request<{ deleted: number }>(`/api/v1/history${failedOnly ? '?failed_only=true' : ''}`, { method: 'DELETE' }),
+  },
+  runs: {
+    list: (params: { collection_id?: string; monitor_id?: string; limit?: number } = {}) => {
+      const q = new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]))
+      return request<SavedRun[]>(`/api/v1/runs${q.toString() ? `?${q}` : ''}`)
+    },
+    get: (id: string) => request<SavedRunDetail>(`/api/v1/runs/${id}`),
+    explain: (id: string) => request<RunReport>(`/api/v1/runs/${id}/explain`, { method: 'POST', timeoutMs: 90000 }),
+    remove: (id: string) => request<void>(`/api/v1/runs/${id}`, { method: 'DELETE' }),
+  },
+  checks: {
+    list: () => request<ApiCheckSummary[]>('/api/v1/checks'),
+    get: (id: string) => request<ApiCheck>(`/api/v1/checks/${id}`),
+    read: (value: { url?: string; content?: string; filename?: string }) => request<ApiCheck>('/api/v1/checks/read', { method: 'POST', timeoutMs: 240000, ...body(value) }),
+    fix: (id: string) => request<ApiCheckFix>(`/api/v1/checks/${id}/fix`, { method: 'POST', timeoutMs: 180000 }),
+    remove: (id: string) => request<void>(`/api/v1/checks/${id}`, { method: 'DELETE' }),
+  },
+  monitors: {
+    list: (collectionId?: string) => request<MonitorItem[]>(`/api/v1/monitors${collectionId ? `?collection_id=${collectionId}` : ''}`),
+    get: (id: string) => request<MonitorItem>(`/api/v1/monitors/${id}`),
+    create: (value: { collection_id: string; name?: string; interval_minutes: number; environment_id?: string | null; webhook_url?: string | null; notify?: string }) =>
+      request<MonitorItem>('/api/v1/monitors', { method: 'POST', ...body(value) }),
+    update: (id: string, value: Partial<{ name: string; interval_minutes: number; environment_id: string | null; webhook_url: string | null; notify: string; active: boolean }>) =>
+      request<MonitorItem>(`/api/v1/monitors/${id}`, { method: 'PATCH', ...body(value) }),
+    remove: (id: string) => request<void>(`/api/v1/monitors/${id}`, { method: 'DELETE' }),
+    runNow: (id: string) => request<{ monitor: MonitorItem; run_id: string | null }>(`/api/v1/monitors/${id}/run`, { method: 'POST', timeoutMs: 190000 }),
+  },
+  notifications: {
+    list: () => request<{ unread: number; items: NotificationItem[] }>('/api/v1/notifications'),
+    read: (id?: string) => request<void>('/api/v1/notifications/read', { method: 'POST', ...body(id ? { id } : {}) }),
   },
   ai: { 
     // With the Forge local helper running, the AI's sends to localhost go from this computer (like Send does)

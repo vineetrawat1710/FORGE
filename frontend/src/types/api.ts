@@ -267,3 +267,45 @@ export type WorkspaceDetail = WorkspaceSummary & { members: WorkspaceMember[]; i
 export type WorkspaceActivity = { id: string; user_id: string | null; username: string | null; action: string; target_type: string; target_id: string | null; target_name: string; detail: string | null; created_at: string }
 export type MyInvite = { id: string; workspace_id: string; workspace_name: string; role: WorkspaceRole; invited_by: string | null; created_at: string; expires_at: string }
 export type InvitePreview = { workspace_name: string; role: WorkspaceRole; invited_by: string | null; email: string; email_matches: boolean; already_member: boolean }
+
+// ---------------------------------------------------------------- saved runs, API checks, monitors, notifications
+export type RunSource = 'manual' | 'ai' | 'monitor' | 'check'
+export type SavedRun = {
+  id: string; collection_id: string | null; collection_name: string; folder_name: string | null; source: RunSource
+  monitor_id: string | null; environment: string | null; iterations: number; total_requests: number; failed_requests: number
+  tests_passed: number; tests_failed: number; duration_ms: number; stopped_early: string | null; passed: boolean
+  run_by: string | null; created_at: string; has_ai_summary: boolean
+}
+export type RunReportPoint = { kind: string; text: string; requests?: string[] }
+export type RunReport = { title: string; points: RunReportPoint[]; by_ai: boolean }
+export type SavedRunResult = {
+  iteration: number; request_id: string; name: string; method: string; url: string; status_code: number | null; duration_ms: number
+  response_size: number | null; error: string | null; script_error: string | null
+  tests: { name: string; passed: boolean; skipped?: boolean; error?: string | null }[]; passed: number; failed: number
+}
+export type SavedRunDetail = SavedRun & { results: SavedRunResult[]; ai_summary: RunReport | null }
+
+export type ApiCheckEndpoint = {
+  key: string; name: string; method: string; url: string; description: string | null; expected_status: number | null
+  expected_fields: string[]; sets: string | null; destructive: boolean; folder: string | null
+}
+export type ApiCheckInput = { key: string; label: string; value: string; secret: boolean; required: boolean; hint: string; set_by_run: boolean }
+export type ApiCheck = {
+  id: string; title: string; source: string | null; status: 'planned' | 'ran'; kind: 'openapi' | 'ai' | null
+  endpoints: ApiCheckEndpoint[]; inputs: ApiCheckInput[]; notes: string[]; collection_id: string | null; environment_id: string | null
+  run_id: string | null; request_ids: Record<string, string>; created_at: string | null; run?: SavedRunDetail
+}
+export type ApiCheckSummary = {
+  id: string; title: string; source: string | null; status: string; endpoints: number; created_at: string
+  last_run: { passed: boolean; total: number; failed: number; tests_failed: number; at: string } | null
+}
+export type ApiCheckFix = { changes: { request: string; changed: boolean; why: string; what?: string[] }[]; keys: string[]; message?: string }
+
+export type MonitorRunDot = { id: string; passed: boolean; failed_requests: number; tests_failed: number; total_requests: number; duration_ms: number; created_at: string }
+export type MonitorItem = {
+  id: string; name: string; collection_id: string; collection_name: string | null; environment_id: string | null; environment_name: string | null
+  interval_minutes: number; interval_label: string; active: boolean; notify: 'change' | 'failure' | 'always'
+  webhook_url: string | null; has_webhook: boolean; last_run_at: string | null; next_run_at: string | null
+  last_status: 'pass' | 'fail' | 'error' | null; last_error: string | null; recent: MonitorRunDot[]
+}
+export type NotificationItem = { id: string; kind: string; title: string; body: string | null; link: string | null; workspace_id: string | null; workspace_name: string | null; read: boolean; created_at: string }

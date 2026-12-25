@@ -25,6 +25,14 @@ class Collection(Base):
     # run before every request in the collection (before folder scripts and the request's own), as in Postman
     pre_request_script: Mapped[str | None] = mapped_column(Text, nullable=True)
     test_script: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # long description (markdown) for the overview tab and the documentation page
+    overview: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # published documentation: anyone with /docs/<docs_public_id> can read it (secrets never shown)
+    docs_public_id: Mapped[str | None] = mapped_column(String(32), unique=True, nullable=True)
+    # a fork remembers its original and the original as it was when forked or last pulled (to compare and merge)
+    forked_from_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("collections.id", ondelete="SET NULL"), index=True, nullable=True)
+    fork_base: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
+    forked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

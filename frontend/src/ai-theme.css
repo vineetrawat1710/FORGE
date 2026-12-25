@@ -1036,3 +1036,103 @@
 .workspace-app .ai-helper-head .outline-button,.workspace-app .ai-helper-steps .primary-button{flex:none;height:28px;padding:0 12px;border-radius:6px;font-size:12px;cursor:pointer}
 .workspace-app .ai-helper-steps{display:flex;flex-direction:column;gap:10px;margin-top:10px}
 .workspace-app .ai-helper-steps .primary-button{align-self:flex-start}
+
+/* Saved runs, reports, API check, monitors, notifications (same parts as the runner) */
+.workspace-app .runner-recent button{grid-template-columns:16px minmax(0,1fr) auto auto auto 56px 86px}
+.workspace-app .runner-recent-src{font-size:11px;color:var(--text-muted);white-space:nowrap}
+.workspace-app .runner-viewing{display:flex;align-items:center;gap:12px;margin-bottom:12px;padding:8px 12px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-size:12.5px;color:var(--text-muted)}
+.workspace-app .runner-viewing span{flex:1;min-width:0}
+.workspace-app .runner-viewing button{border:0;background:none;padding:0;color:var(--accent);font:inherit;font-weight:600;cursor:pointer}
+.workspace-app .runner-url{margin:0;font:11.5px ui-monospace,monospace;color:var(--text-muted);word-break:break-all}
+.workspace-app .runner-tests.none{min-width:38px;padding:0;background:none}
+.workspace-app .runner-banner:not(.good):not(.bad):not(.warn){background:var(--surface);color:var(--text-muted)}
+.workspace-app .runner-results .outline-button,.workspace-app .runner-config .outline-button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:12px;cursor:pointer;text-decoration:none}
+.workspace-app .runner-results .outline-button:hover:not(:disabled){border-color:var(--accent);color:var(--accent)}
+.workspace-app .runner-results .outline-button.danger:hover:not(:disabled){border-color:#c2453a;color:#e05a5a}
+.workspace-app .runner-results .outline-button:disabled{opacity:.5;cursor:default}
+.workspace-app .runner-results .primary-button{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 14px;border-radius:6px;font-size:12px}
+
+.workspace-app .run-report{margin-top:12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);overflow:hidden}
+.workspace-app .run-report-head{display:flex;align-items:baseline;gap:12px;padding:9px 14px;border-bottom:1px solid var(--border);font-size:12px;color:var(--text-muted)}
+.workspace-app .run-report-head strong{flex:1;min-width:0;color:var(--text);font-size:13px;font-weight:600}
+.workspace-app .run-report ul{list-style:none;margin:0;padding:4px 0}
+.workspace-app .run-report li{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:7px 14px;font-size:12.5px}
+.workspace-app .run-report li p{margin:0;color:var(--text);line-height:1.5}
+.workspace-app .run-report li small{display:block;margin-top:2px;color:var(--text-muted);font-size:11.5px}
+.workspace-app .run-kind{align-self:start;padding:1px 0;font:700 10px ui-monospace,monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--text-muted)}
+.workspace-app .run-kind.k-cause,.workspace-app .run-kind.k-warning{color:#e05a5a}
+.workspace-app .run-kind.k-fix,.workspace-app .run-kind.k-next_step{color:var(--accent)}
+.workspace-app .run-kind.k-data{color:#22a55a}
+.workspace-app .run-report.ask{display:flex;align-items:center;gap:14px;padding:10px 14px}
+.workspace-app .run-report.ask>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;font-size:12.5px;color:var(--text-muted)}
+.workspace-app .run-report.ask strong{color:var(--text);font-size:13px}
+.workspace-app .run-report.ask .bad{color:#e05a5a;font-size:12px}
+
+.workspace-app .check-tabs{display:flex;gap:4px}
+.workspace-app .check-tabs button{flex:1;height:30px;border:1px solid var(--border);border-radius:6px;background:none;color:var(--text-muted);font:inherit;font-size:12.5px;cursor:pointer}
+.workspace-app .check-tabs button.active{background:var(--surface-2);color:var(--text);border-color:var(--muted)}
+.workspace-app .check-paste{min-height:220px;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:12px/1.5 ui-monospace,monospace;resize:vertical}
+.workspace-app .check-hint{font-size:11.5px;line-height:1.45;color:var(--text-muted)}
+.workspace-app .runner-field small .link-button{font-size:11.5px}
+.workspace-app .check-title{display:flex;flex-direction:column;gap:3px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.workspace-app .check-title strong{color:var(--text);font-size:15px;font-weight:600}
+.workspace-app .check-title small{font-size:12px;color:var(--text-muted)}
+.workspace-app .check-title .link-button{align-self:flex-start;margin-top:4px;font-size:12px}
+.workspace-app .check-past li{gap:8px}
+.workspace-app .check-past-name{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;background:none;padding:0;color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.workspace-app .check-past-name:hover{color:var(--accent)}
+.workspace-app .check-past-name small{font-size:11px;color:var(--text-muted)}
+.workspace-app .check-past-del{display:grid;place-items:center;width:22px;height:22px;border:0;border-radius:4px;background:none;color:var(--text-muted);cursor:pointer;opacity:0}
+.workspace-app .check-past li:hover .check-past-del{opacity:1}
+.workspace-app .check-past-del:hover{background:var(--surface-2);color:#e05a5a}
+.workspace-app .check-past .es-mark.ok{color:#22a55a}.workspace-app .check-past .es-mark.bad{color:#e05a5a}
+.workspace-app .check-docs{flex:none;width:104px;font-size:11.5px;text-align:right;white-space:nowrap}
+.workspace-app .check-docs.ok{color:var(--text-muted)}.workspace-app .check-docs.bad{color:#e0a040}
+.workspace-app .check-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.workspace-app .runner-plan li.off{opacity:.45}
+
+.workspace-app .monitor-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+.workspace-app .monitor-list button{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:0;border-radius:6px;background:none;color:var(--text);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.workspace-app .monitor-list button:hover{background:var(--surface)}
+.workspace-app .monitor-list button.active{background:var(--surface-2)}
+.workspace-app .monitor-name{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.workspace-app .monitor-name small{font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis}
+.workspace-app .monitor-when{flex:none;font-size:11px;color:var(--text-muted)}
+.workspace-app .monitor-state{flex:none;width:8px;height:8px;border-radius:50%;background:var(--muted)}
+.workspace-app .monitor-state.s-pass{background:#22a55a}
+.workspace-app .monitor-state.s-fail,.workspace-app .monitor-state.s-error{background:#e05a5a}
+.workspace-app .monitor-state.s-paused{background:transparent;border:1.5px solid var(--muted)}
+.workspace-app .monitor-head{display:flex;align-items:flex-start;gap:16px;margin-bottom:14px}
+.workspace-app .monitor-head>div:first-child{flex:1;min-width:0}
+.workspace-app .monitor-head h2{margin:0;font-size:16px;font-weight:600;color:var(--bright,var(--text))}
+.workspace-app .monitor-head p{margin:4px 0 0;font-size:12.5px;color:var(--text-muted)}
+.workspace-app .monitor-actions{display:flex;flex-wrap:wrap;gap:6px}
+.workspace-app .monitor-card{margin-top:0}
+.workspace-app .monitor-form{display:flex;flex-direction:column;gap:14px;padding:16px;max-width:560px}
+.workspace-app .monitor-form-actions{display:flex;align-items:center;gap:14px}
+.workspace-app .monitor-form-actions .runner-start{padding:0 18px}
+.workspace-app .monitor-history .runner-empty{padding:14px}
+.workspace-app .run-dots{display:flex;align-items:flex-end;gap:3px;height:72px;padding:12px 14px}
+.workspace-app .run-dots button{flex:1;max-width:18px;height:100%;display:flex;align-items:flex-end;padding:0;border:0;background:none;cursor:pointer}
+.workspace-app .run-dots i{display:block;width:100%;border-radius:2px;background:#22a55a;opacity:.75}
+.workspace-app .run-dots button.bad i{background:#e05a5a}
+.workspace-app .run-dots button:hover i{opacity:1}
+
+.workspace-app .bell-button{position:relative}
+.workspace-app .bell-count{position:absolute;top:1px;right:0;min-width:15px;height:15px;padding:0 3px;border-radius:8px;background:#d9483b;color:#fff;font:700 9.5px/15px system-ui,sans-serif;text-align:center}
+.workspace-app .bell-pop{right:0;left:auto;width:340px;max-height:440px;overflow:auto;padding:0}
+.workspace-app .bell-head{display:flex;align-items:center;justify-content:space-between;padding:10px 12px;border-bottom:1px solid var(--border);font-size:13px}
+.workspace-app .bell-head button{border:0;background:none;color:var(--accent);font:inherit;font-size:12px;cursor:pointer}
+.workspace-app .bell-empty{margin:0;padding:14px 12px;font-size:12.5px;line-height:1.5;color:var(--text-muted)}
+.workspace-app .bell-pop ul{list-style:none;margin:0;padding:4px 0}
+.workspace-app .bell-pop li button{display:flex;gap:10px;width:100%;padding:8px 12px;border:0;background:none;color:var(--text-muted);font:inherit;text-align:left;cursor:pointer}
+.workspace-app .bell-pop li button:hover{background:color-mix(in srgb,var(--accent) 8%,transparent)}
+.workspace-app .bell-pop li button.unread b{color:var(--bright,var(--text))}
+.workspace-app .bell-dot{flex:none;width:7px;height:7px;margin-top:5px;border-radius:50%;background:var(--muted)}
+.workspace-app .bell-dot.k-monitor_failed{background:#e05a5a}
+.workspace-app .bell-dot.k-monitor_recovered{background:#22a55a}
+.workspace-app .bell-pop li button:not(.unread) .bell-dot{opacity:.35}
+.workspace-app .bell-text{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:12.5px}
+.workspace-app .bell-text b{font-weight:600;color:var(--text)}
+.workspace-app .bell-text small{font-size:12px;line-height:1.4}
+.workspace-app .bell-text em{font-style:normal;font-size:11px;opacity:.8}

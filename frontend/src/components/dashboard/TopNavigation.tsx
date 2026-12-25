@@ -5,6 +5,8 @@ import type { CollectionSummary, EnvironmentSummary, RequestItem } from '../../t
 import { GlobalSearch } from './GlobalSearch'
 import { api } from '../../api'
 import { WorkspaceMenuItems, useOptionalWorkspace } from '../../workspaces'
+import { NotificationBell } from './NotificationBell'
+import type { NotificationItem } from '../../types/api'
 
 type TopNavigationProps = {
   lightTheme: boolean
@@ -17,6 +19,7 @@ type TopNavigationProps = {
   onOpenRequest: (request: RequestItem) => void
   onRefreshEnvironments: () => void
   onNavigate: (nav: string) => void
+  onNotification?: (item: NotificationItem) => void
   onToggleTheme: () => void
   onToggleAI: () => void
   onLogout: () => void
@@ -44,7 +47,7 @@ function useDismiss(open: boolean, close: () => void) {
   return ref
 }
 
-export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeNav, environments, requests, collections, onOpenRequest, onRefreshEnvironments, onNavigate, onToggleTheme, onToggleAI, onLogout, onPickWorkspace, onCreateWorkspace, onInvitePeople }: TopNavigationProps) {
+export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeNav, environments, requests, collections, onOpenRequest, onRefreshEnvironments, onNavigate, onNotification, onToggleTheme, onToggleAI, onLogout, onPickWorkspace, onCreateWorkspace, onInvitePeople }: TopNavigationProps) {
   const ws = useOptionalWorkspace()
   const [menu, setMenu] = useState<'workspace' | 'profile' | null>(null)
   const [me, setMe] = useState<Me | null>(null)
@@ -103,6 +106,7 @@ export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeN
       )}
       <button className="theme-toggle" title={lightTheme ? 'Dark theme' : 'Light theme'} aria-label="Toggle theme" onClick={onToggleTheme}>{lightTheme ? '☾' : '☀'}</button>
       <button className="logout-button" onClick={onLogout}>Log out</button>
+      <NotificationBell onOpen={item => onNotification ? onNotification(item) : onNavigate('Monitors')} />
       <button className="icon-button" title="History" aria-label="Open history" onClick={() => onNavigate('History')}><Clock3 size={16}/></button>
       <div className="menu-anchor" ref={profileRef}>
         <button className="profile-menu" aria-label="Open profile menu" aria-expanded={menu === 'profile'} onClick={() => setMenu(m => m === 'profile' ? null : 'profile')}>{initial} ▾</button>

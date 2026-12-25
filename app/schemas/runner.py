@@ -68,4 +68,5 @@ class RunSummary(BaseModel):
     tests_failed: int = 0
     duration_ms: float = 0
     stopped_early: str | None = None
+    run_id: str | None = None  # the saved run
     results: list[RunResultItem] = Field(default_factory=list)
