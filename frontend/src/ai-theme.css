@@ -1380,3 +1380,22 @@
 .workspace-app .coll-ov-desc{margin-top:6px;color:var(--text-muted);font-size:13.5px;line-height:1.5}
 .workspace-app .coll-ov-desc p{margin:0}
 .workspace-app .coll-ov-desc a{color:var(--accent);word-break:break-word}
+
+/* Monitors: picking the first collection to watch */
+.workspace-app .monitor-pick{display:flex;flex-direction:column;gap:6px}
+.workspace-app .monitor-pick>strong{color:var(--text);font-size:13.5px;font-weight:600}
+.workspace-app .monitor-pick>p{margin:0 0 8px;color:var(--text-muted);font-size:12.5px;line-height:1.5}
+.workspace-app .monitor-pick ul{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.workspace-app .monitor-pick li+li{border-top:1px solid var(--border)}
+.workspace-app .monitor-pick button{display:grid;grid-template-columns:14px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:10px 12px;border:0;border-left:2px solid transparent;background:var(--surface);color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.workspace-app .monitor-pick button svg{color:var(--text-muted)}
+.workspace-app .monitor-pick button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .monitor-pick button small{color:var(--text-muted);font-size:11.5px;white-space:nowrap}
+.workspace-app .monitor-pick button:hover:not(:disabled){background:var(--surface-2,var(--surface))}
+.workspace-app .monitor-pick button.active{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent-solid,var(--accent)) 8%,var(--surface))}
+.workspace-app .monitor-pick button.active svg{color:var(--accent)}
+.workspace-app .monitor-pick button:disabled{cursor:default;opacity:.55}
+.workspace-app .monitor-next{margin-top:18px;padding-top:16px;border-top:1px solid var(--border)}
+.workspace-app .monitor-next strong{display:block;margin-bottom:8px;color:var(--text-muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.workspace-app .monitor-next ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;color:var(--text);font-size:12.5px;line-height:1.5}
+.workspace-app .monitor-next li::marker{color:var(--text-muted)}

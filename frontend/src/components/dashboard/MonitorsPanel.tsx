@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Pause, Play, Plus, Trash2 } from 'lucide-react'
+import { Folder, Pause, Play, Plus, Trash2 } from 'lucide-react'
 import { api, type RunResult } from '../../api'
 import type { CollectionSummary, EnvironmentSummary, MonitorItem, RequestItem, SavedRunDetail } from '../../types/api'
 import { notify } from '../../workspaces'
@@ -81,7 +81,7 @@ export function MonitorsPanel({ collections, environments, requests, canEdit, in
   const [detail, setDetail] = useState<MonitorItem | null>(null)
   const [creating, setCreating] = useState(false)
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState<Draft>({ collection_id: initialCollectionId || collections[0]?.id || '', environment_id: environments.find(e => e.is_active)?.id || '', interval_minutes: 60, webhook_url: '', notify: 'change', name: '' })
+  const [draft, setDraft] = useState<Draft>({ collection_id: initialCollectionId || collections.find(c => requests.some(r => r.collection_id === c.id))?.id || collections[0]?.id || '', environment_id: environments.find(e => e.is_active)?.id || '', interval_minutes: 60, webhook_url: '', notify: 'change', name: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [run, setRun] = useState<SavedRunDetail | null>(null)
@@ -179,6 +179,32 @@ export function MonitorsPanel({ collections, environments, requests, canEdit, in
             </ul>
           )}
           {monitors && !monitors.length && !creating && collections.length > 0 && <p className="runner-empty">No monitors yet in this workspace.</p>}
+          {monitors && !monitors.length && creating && collections.length > 0 && (
+            <div className="monitor-pick">
+              <strong>Pick what to watch</strong>
+              <p>A monitor runs one collection, tests included, from Forge’s servers.</p>
+              <ul>
+                {collections.map(c => {
+                  const n = requests.filter(r => r.collection_id === c.id).length
+                  return (
+                    <li key={c.id}>
+                      <button type="button" disabled={!n} className={draft.collection_id === c.id ? 'active' : ''} onClick={() => setDraft(d => ({ ...d, collection_id: c.id, name: '' }))}>
+                        <Folder size={14} /><span>{c.name}</span><small>{n ? `${n} request${n === 1 ? '' : 's'}` : 'no requests'}</small>
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+              <div className="monitor-next">
+                <strong>After you create it</strong>
+                <ol>
+                  <li>The first run starts within a few minutes, then on your schedule.</li>
+                  <li>When a run fails, everyone here sees it under the bell with Forge AI’s explanation, and on your webhook if you add one.</li>
+                  <li>Every run is kept on this page with its report.</li>
+                </ol>
+              </div>
+            </div>
+          )}
         </section>
 
         <section className={`runner-results ${monitors && !monitors.length && !creating ? 'idle' : ''}`} aria-label="Monitor">
