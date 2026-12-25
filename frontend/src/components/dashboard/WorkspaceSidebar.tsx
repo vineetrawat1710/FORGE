@@ -6,7 +6,7 @@ import type { CollectionSummary, ExampleSummary, FolderItem, RequestItem } from 
 import { bySidebarOrder, childFolders, folderHeight, folderPath, MAX_FOLDER_DEPTH, subtreeIds } from '../../utils/folders'
 import { confirmDialog } from './ConfirmDialog'
 import { MoveToModal, type MoveTarget } from './MoveToModal'
-import { WORKSPACE_CHANGED_EVENT } from '../../utils/sampleCollection'
+import { WORKSPACE_CHANGED_EVENT, addSampleCollection } from '../../utils/sampleCollection'
 import { ImportModal } from './ImportModal'
 import { api } from '../../api'
 import { notify, useOptionalWorkspace } from '../../workspaces'
@@ -94,10 +94,19 @@ export function WorkspaceSidebar({
     window.addEventListener('forge:pins-changed', changed)
     return () => window.removeEventListener('forge:pins-changed', changed)
   }, [])
+  const [sortBy, setSortBy] = useState<'newest' | 'name'>(() => localStorage.getItem('forge_collection_sort') === 'name' ? 'name' : 'newest')
+  const pickSort = (value: 'newest' | 'name') => { setSortBy(value); try { localStorage.setItem('forge_collection_sort', value) } catch { /* blocked */ } setMenuOpenId(null) }
   const orderedCollections = useMemo(() => {
     const at = new Map(pins.map((id, i) => [id, i]))
-    return [...collections.filter(c => at.has(c.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!), ...collections.filter(c => !at.has(c.id))]
-  }, [collections, pins])
+    const rest = collections.filter(c => !at.has(c.id))
+    if (sortBy === 'name') rest.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base', numeric: true }))
+    return [...collections.filter(c => at.has(c.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!), ...rest]
+  }, [collections, pins, sortBy])
+  const [addingSample, setAddingSample] = useState(false)
+  const addSample = async () => {
+    setMenuOpenId(null); setAddingSample(true)
+    try { await addSampleCollection() } catch (e) { notify(e instanceof Error ? e.message : 'Could not add the sample.') } finally { setAddingSample(false) }
+  }
   const togglePin = async (id: string) => {
     setMenuOpenId(null)
     try { setPins(await api.collections.pin(id, !pins.includes(id))) } catch (e) { notify(e instanceof Error ? e.message : 'Could not pin it.') }
@@ -570,6 +579,10 @@ export function WorkspaceSidebar({
       .ctx-menu-item:hover { background: var(--surface-2); }
       .ctx-menu-item.danger { color: #ef4444; }
       .ctx-menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
+      .ctx-menu-label { padding: 4px 12px 2px; font-size: 10.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); text-align: left; }
+      .ctx-menu-item.check { position: relative; padding-left: 26px; }
+      .ctx-menu-item.check.on::before { content: '✓'; position: absolute; left: 10px; color: var(--accent); }
+      .ctx-menu-note { padding: 4px 12px 2px; font-size: 11px; color: var(--muted); text-align: left; }
       .pinned-mark { flex: none; margin-left: 4px; color: var(--muted); transform: rotate(45deg); }
       .ctx-menu-item:focus-visible { outline: 1px solid var(--accent); background: var(--surface-2); }
       .explorer-heading:after { display: none !important; }
@@ -614,7 +627,20 @@ export function WorkspaceSidebar({
             ref={fitMenu} style={{ position: 'absolute', right: '32px', top: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', zIndex: 50, padding: '4px 0', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', minWidth: '160px' }}
             onClick={e => e.stopPropagation()}
           >
-            <div className="ctx-menu-item" onClick={() => openImportModal()}>Import collection</div>
+            {canEdit && <>
+              <div className="ctx-menu-item" tabIndex={0} onClick={() => { setMenuOpenId(null); openCreateModal() }}>New collection</div>
+              <div className="ctx-menu-item" tabIndex={0} onClick={() => openImportModal()}>Import collection</div>
+              <div className="ctx-menu-item" tabIndex={0} onClick={() => { setMenuOpenId(null); onActiveNavChange('API Check') }}>Build from API docs</div>
+              <div className="ctx-menu-item" tabIndex={0} onClick={() => void addSample()}>{addingSample ? 'Adding sample…' : 'Add a sample collection'}</div>
+              <div className="ctx-menu-sep" />
+            </>}
+            <div className="ctx-menu-item" tabIndex={0} onClick={() => { setMenuOpenId(null); setCollapsedGroups(new Set()); setCollectionsOpen(true) }}>Expand all</div>
+            <div className="ctx-menu-item" tabIndex={0} onClick={() => { setMenuOpenId(null); setCollapsedGroups(new Set([...collections.map(c => c.id), 'unfiled'])) }}>Collapse all</div>
+            <div className="ctx-menu-sep" />
+            <div className="ctx-menu-label">Sort</div>
+            <div className={`ctx-menu-item check ${sortBy === 'newest' ? 'on' : ''}`} tabIndex={0} onClick={() => pickSort('newest')}>Newest first</div>
+            <div className={`ctx-menu-item check ${sortBy === 'name' ? 'on' : ''}`} tabIndex={0} onClick={() => pickSort('name')}>Name A–Z</div>
+            {pins.length > 0 && <div className="ctx-menu-note">Pinned collections stay on top</div>}
           </div>
         )}
 
