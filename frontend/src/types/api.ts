@@ -336,4 +336,22 @@ export type CollectionOverview = {
   runs: SavedRun[]
   monitors: { id: string; name: string; interval_minutes: number; active: boolean; last_status: string | null; last_run_at: string | null }[]
   pinned: boolean; can_edit: boolean
+  forked_from: { id: string | null; name: string | null; workspace?: string | null; available: boolean } | null
+  forks: number
+}
+
+// ---------------------------------------------------------------- forks
+export type ForkChange = {
+  key: string; kind: 'collection' | 'folder' | 'request'; name: string; method: string | null
+  change: 'added' | 'changed' | 'removed'; conflict: boolean
+  fields: { field: string; label: string; before: unknown; after: unknown }[]
+  before: Record<string, unknown> | null; after: Record<string, unknown> | null
+}
+export type ForkCompare = {
+  fork: { id: string; name: string; workspace: string | null; can_edit: boolean }
+  original: { id: string; name: string; workspace: string | null; can_edit: boolean }
+  synced_at: string | null
+  folder_names: Record<string, string>
+  yours: ForkChange[]
+  theirs: ForkChange[]
 }

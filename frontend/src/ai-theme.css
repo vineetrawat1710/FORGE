@@ -1399,3 +1399,59 @@
 .workspace-app .monitor-next strong{display:block;margin-bottom:8px;color:var(--text-muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
 .workspace-app .monitor-next ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:8px;color:var(--text);font-size:12.5px;line-height:1.5}
 .workspace-app .monitor-next li::marker{color:var(--text-muted)}
+
+/* Forks: overview banner and compare & merge */
+.workspace-app .coll-ov-fork{display:flex;align-items:center;gap:10px;padding:10px 28px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent-solid,var(--accent)) 6%,var(--bg));color:var(--text);font-size:13px}
+.workspace-app .coll-ov-fork svg{flex:none;color:var(--accent)}
+.workspace-app .coll-ov-fork span{flex:1;min-width:0}
+.workspace-app .coll-ov-fork .link-button{font-size:13px}
+.workspace-app .coll-ov-fork .outline-button{height:28px;padding:0 10px;border-radius:6px;font-size:12.5px;white-space:nowrap}
+.workspace-app .fork-panel{display:flex;flex-direction:column;overflow:auto}
+.workspace-app .fork-head h1{display:flex;align-items:center;gap:8px}
+.workspace-app .fork-head h1 svg{color:var(--accent)}
+.workspace-app .fork-head p .link-button{font-size:inherit;padding:0}
+.workspace-app .fork-body{display:flex;flex-direction:column;gap:28px;padding:24px 28px 48px;max-width:1120px}
+.workspace-app .fork-section>header{display:flex;align-items:flex-start;gap:16px;margin-bottom:12px}
+.workspace-app .fork-section>header>div{flex:1;min-width:0}
+.workspace-app .fork-section h2{margin:0 0 4px;color:var(--bright,var(--text));font-size:15px;font-weight:650}
+.workspace-app .fork-section header p{margin:0;color:var(--text-muted);font-size:13px;line-height:1.5}
+.workspace-app .fork-section header .primary-button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 14px;border-radius:6px;font-size:12.5px;white-space:nowrap}
+.workspace-app .fork-none{margin:0;padding:14px 16px;border:1px dashed var(--border);border-radius:8px;color:var(--text-muted);font-size:13px}
+.workspace-app .fork-changes{list-style:none;margin:0;padding:0;border:1px solid var(--border);border-radius:8px;overflow:hidden;background:var(--surface)}
+.workspace-app .fork-change+.fork-change{border-top:1px solid var(--border)}
+.workspace-app .fork-change.conflict{box-shadow:inset 3px 0 0 #d9a03f}
+.workspace-app .fork-change-head{display:flex;align-items:center;gap:10px;padding:8px 14px}
+.workspace-app .fork-change-head input{flex:none}
+.workspace-app .fork-change-title{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:4px 0;border:0;background:none;color:var(--text);font:inherit;font-size:13px;text-align:left;cursor:pointer}
+.workspace-app .fork-change-title>svg{flex:none;color:var(--text-muted);transition:transform .12s}
+.workspace-app .fork-change-title>svg.open{transform:rotate(90deg)}
+.workspace-app .fork-change-title b{flex:none;font:700 10.5px ui-monospace,monospace}
+.workspace-app .fork-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.workspace-app .fork-change-title small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted);font-size:12px}
+.workspace-app .fork-badge{flex:none;padding:1px 7px;border-radius:4px;font-size:11px;font-weight:600}
+.workspace-app .fork-badge.added{background:color-mix(in srgb,#22a55a 14%,transparent);color:#1e8f4e}
+.workspace-app .fork-badge.changed{background:color-mix(in srgb,#3b82f6 14%,transparent);color:#2f6fd6}
+.workspace-app .fork-badge.removed{background:color-mix(in srgb,#e05a5a 14%,transparent);color:#c94848}
+.workspace-app .fork-kind{flex:none;color:var(--text-muted);font-size:12px}
+.workspace-app .fork-conflict{flex:none;padding:2px 8px;border-radius:4px;background:color-mix(in srgb,#d9a03f 16%,transparent);color:#a8741c;font-size:11.5px;white-space:nowrap}
+.workspace-app.light-theme .fork-conflict{color:#8a5d12}
+.workspace-app .fork-change-body{display:flex;flex-direction:column;gap:12px;padding:4px 14px 14px 52px}
+.workspace-app .fork-field-label{margin-bottom:4px;color:var(--text-muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.workspace-app .fork-inline{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font:12.5px ui-monospace,monospace}
+.workspace-app .fork-inline .was{color:#c94848;text-decoration:line-through;text-decoration-color:color-mix(in srgb,#c94848 50%,transparent);word-break:break-all}
+.workspace-app .fork-inline .now{color:#1e8f4e;word-break:break-all}
+.workspace-app .fork-inline .arrow{color:var(--text-muted)}
+.workspace-app .fork-inline i{color:var(--text-muted);font-style:italic}
+.workspace-app .fork-diff{border:1px solid var(--border);border-radius:6px;overflow:auto;max-height:360px;background:var(--bg)}
+.workspace-app .fork-diff-row{display:grid;grid-template-columns:1fr 1fr}
+.workspace-app .fork-diff-row code{padding:1px 10px;min-height:18px;font:12px/1.5 ui-monospace,monospace;white-space:pre-wrap;word-break:break-all;color:var(--text)}
+.workspace-app .fork-diff-row code.l{border-right:1px solid var(--border)}
+.workspace-app .fork-diff-row.del code.l,.workspace-app .fork-diff-row.mod code.l{background:color-mix(in srgb,#e05a5a 12%,transparent)}
+.workspace-app .fork-diff-row.add code.r,.workspace-app .fork-diff-row.mod code.r{background:color-mix(in srgb,#22a55a 12%,transparent)}
+.workspace-app .fork-whole{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--text)}
+.workspace-app .fork-whole code{font:12.5px ui-monospace,monospace;word-break:break-all}
+.workspace-app .fork-whole p{margin:0}
+.workspace-app .fork-whole .muted{color:var(--text-muted);font-size:12.5px}
+.workspace-app .fork-error{max-width:560px;padding:28px}
+.workspace-app .fork-error strong{display:block;margin-bottom:6px;color:var(--text);font-size:14px}
+.workspace-app .fork-error p{margin:0;color:var(--text-muted);font-size:13px}

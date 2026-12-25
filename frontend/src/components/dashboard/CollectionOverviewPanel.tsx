@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
-import { Activity, BookOpen, Copy, Pencil, Pin, Play, Plus, Share2 } from 'lucide-react'
+import { Activity, BookOpen, Copy, GitFork, Pencil, Pin, Play, Plus, Share2 } from 'lucide-react'
 import { api } from '../../api'
 import type { CollectionOverview } from '../../types/api'
 import { notify } from '../../workspaces'
@@ -18,13 +18,16 @@ type Props = {
   onDocs: (id: string) => void
   onMonitor: (id: string) => void
   onShare: (id: string, name: string) => void
+  onFork: (id: string, name: string) => void
+  onCompare: (id: string) => void
+  onOpenCollection: (id: string) => void
   onAddRequest: (id: string) => void
   onOpenRun: (runId: string) => void
   onChanged: () => void
 }
 
 /** A collection's overview tab: what it is, what's in it, how its runs and monitors are doing, who changed it. */
-export function CollectionOverviewPanel({ collectionId, onRun, onDocs, onMonitor, onShare, onAddRequest, onOpenRun, onChanged }: Props) {
+export function CollectionOverviewPanel({ collectionId, onRun, onDocs, onMonitor, onShare, onFork, onCompare, onOpenCollection, onAddRequest, onOpenRun, onChanged }: Props) {
   const [data, setData] = useState<CollectionOverview | null>(null)
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
@@ -68,11 +71,21 @@ export function CollectionOverviewPanel({ collectionId, onRun, onDocs, onMonitor
             : data.can_edit && <button type="button" className="primary-button" onClick={() => onAddRequest(data.id)}><Plus size={13} /> Add a request</button>}
           <button type="button" className="outline-button" onClick={() => onDocs(data.id)}><BookOpen size={13} /> Documentation</button>
           <button type="button" className="outline-button" onClick={() => onShare(data.id, data.name)}><Share2 size={13} /> Share</button>
+          <button type="button" className="outline-button" onClick={() => onFork(data.id, data.name)}><GitFork size={13} /> Fork</button>
           <button type="button" className="outline-button icon" title={data.pinned ? 'Unpin from the top of the sidebar' : 'Pin to the top of the sidebar'} aria-label={data.pinned ? 'Unpin' : 'Pin to top'} onClick={() => void togglePin()}><Pin size={13} className={data.pinned ? 'on' : ''} /></button>
           {data.can_edit && <button type="button" className="outline-button icon" title="Duplicate" aria-label="Duplicate" onClick={() => void duplicate()}><Copy size={13} /></button>}
         </div>
       </header>
 
+      {data.forked_from && (
+        <div className="coll-ov-fork">
+          <GitFork size={14} />
+          {data.forked_from.available ? <>
+            <span>Forked from <button type="button" className="link-button" onClick={() => onOpenCollection(data.forked_from!.id!)}>{data.forked_from.name}</button>{data.forked_from.workspace ? ` in ${data.forked_from.workspace}` : ''}.</span>
+            <button type="button" className="outline-button" onClick={() => onCompare(data.id)}>Compare &amp; merge</button>
+          </> : <span>Forked from a collection that was deleted or that you can no longer open.</span>}
+        </div>
+      )}
       <div className="coll-ov-body">
         <div className="coll-ov-main">
           <section>
@@ -131,6 +144,7 @@ export function CollectionOverviewPanel({ collectionId, onRun, onDocs, onMonitor
             <dt>Auth</dt><dd>{data.auth ? AUTH_LABEL[data.auth] || data.auth : 'None'}</dd>
             <dt>Variables</dt><dd>{data.variables || 'None'}{data.has_scripts ? <span> · has scripts</span> : null}</dd>
             <dt>Documented</dt><dd>{data.requests ? `${data.described} of ${data.requests} requests` : '—'}{data.docs_public_id ? <span> · published</span> : null}</dd>
+            {data.forks > 0 && <><dt>Forks</dt><dd>{data.forks}</dd></>}
             <dt>Changed</dt><dd>{ago(data.updated_at)}{data.updated_by ? <span> by {data.updated_by}</span> : null}</dd>
             <dt>Created</dt><dd>{data.created_at ? new Date(data.created_at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''}{data.created_by ? <span> by {data.created_by}</span> : null}</dd>
           </dl>

@@ -7,6 +7,9 @@ import type { InvitePreview, MyInvite, WorkspaceMember, WorkspaceRole, Workspace
 
 const PENDING_INVITE = 'forge_pending_invite'
 const OPEN_INVITE_AFTER_SWITCH = 'forge_open_invite'
+const LAST_NAME = 'forge_workspace_name'
+/** The open workspace's name while the list is still loading (right after a switch). */
+export const rememberedWorkspaceName = () => { try { return localStorage.getItem(LAST_NAME) || '' } catch { return '' } }
 
 export const ROLE_LABEL: Record<WorkspaceRole, string> = { admin: 'Admin', editor: 'Editor', viewer: 'Viewer' }
 export const ROLE_HINT: Record<WorkspaceRole, string> = {
@@ -74,6 +77,7 @@ export function useWorkspaceState(onSwitch: (id: string) => void): WorkspaceStat
       editable = cur ? cur.role !== 'viewer' : true
       personalId = list.find(w => w.is_personal)?.id || ''
       currentName = cur?.name || 'this workspace'
+      if (cur) try { localStorage.setItem(LAST_NAME, cur.name) } catch { /* blocked */ }
       setWorkspaces(list)
       setCurrent(cur)
       setMembers(cur && !cur.is_personal ? (await api.workspaces.get(cur.id)).members : [])
@@ -86,8 +90,10 @@ export function useWorkspaceState(onSwitch: (id: string) => void): WorkspaceStat
   const switchTo = useCallback((id: string, then?: 'invite') => {
     if (then === 'invite') localStorage.setItem(OPEN_INVITE_AFTER_SWITCH, '1')
     setCurrentWorkspaceId(id)
+    const next = workspaces.find(w => w.id === id)
+    if (next) try { localStorage.setItem(LAST_NAME, next.name) } catch { /* blocked */ }
     onSwitch(id)
-  }, [onSwitch])
+  }, [onSwitch, workspaces])
 
   const nameOf = useCallback((userId?: string | null) => {
     if (!userId) return null
@@ -292,6 +298,35 @@ export function MoveToWorkspaceDialog({ kind, item, mode, onClose, onDone }: { k
           <strong>{w.name}</strong>
           <span>{w.is_personal ? 'Only you' : w.role === 'viewer' ? 'You are a viewer here' : `${w.member_count} member${w.member_count === 1 ? '' : 's'} · ${ROLE_LABEL[w.role].toLowerCase()}`}</span>
         </label>)}</div>}
+  </Dialog>
+}
+
+/** Fork a collection: a copy in a workspace you pick, which remembers its original (to compare, merge and pull). */
+export function ForkDialog({ item, onClose, onDone }: { item: { id: string; name: string }; onClose: () => void; onDone: (fork: { collection_id: string; workspace_id: string; name: string }) => void }) {
+  const ws = useWorkspace()
+  const usable = ws.workspaces.filter(w => w.role !== 'viewer')
+  const [target, setTarget] = useState((usable.find(w => w.is_personal) || usable[0])?.id || '')
+  const [name, setName] = useState(item.name)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const chosen = ws.workspaces.find(w => w.id === target)
+  const submit = async () => {
+    if (!chosen) return
+    setBusy(true); setError('')
+    try { onDone(await api.collections.fork(item.id, { workspace_id: chosen.id, name: name.trim() || item.name })) }
+    catch (e) { setError(e instanceof Error ? e.message : 'Could not fork it.'); setBusy(false) }
+  }
+  return <Dialog title={`Fork “${item.name}”`} subtitle="Your own copy to change freely. Forge remembers the original, so you can compare, pull its updates and merge your changes back." onClose={onClose}
+    footer={<>{error ? <span className="ws-error" role="alert">{error}</span> : <span />}<div><button className="outline-button" onClick={onClose}>Cancel</button>
+      <button className="primary-button" disabled={busy || !chosen} onClick={() => void submit()}>{busy ? 'Forking…' : `Fork to ${chosen?.name || 'workspace'}`}</button></div></>}>
+    <label className="ws-field">Name<input className="settings-input" value={name} maxLength={120} onChange={e => setName(e.target.value)} /></label>
+    <p className="ws-note">Fork to</p>
+    <div className="ws-targets">{ws.workspaces.map(w => <label key={w.id} className={`${target === w.id ? 'active' : ''} ${w.role === 'viewer' ? 'disabled' : ''}`}>
+      <input type="radio" name="fork-target" disabled={w.role === 'viewer'} checked={target === w.id} onChange={() => setTarget(w.id)} />
+      {w.is_personal ? <UserRound size={15} /> : <Users size={15} />}
+      <strong>{w.name}{w.id === ws.current?.id ? ' (this workspace)' : ''}</strong>
+      <span>{w.is_personal ? 'Only you' : w.role === 'viewer' ? 'You are a viewer here' : `${w.member_count} member${w.member_count === 1 ? '' : 's'} · ${ROLE_LABEL[w.role].toLowerCase()}`}</span>
+    </label>)}</div>
   </Dialog>
 }
 

@@ -55,7 +55,8 @@ class CollectionTools:
         return access.check_edit(self.db, user, collection, not_found) if edit else access.check_read(self.db, user, collection, not_found)
 
     # ------------------------------------------------------------------ copying
-    def _copy_requests(self, user, requests: list[Request], collection_id: UUID, folder_map: dict[UUID, UUID], workspace_id) -> int:
+    def _copy_requests(self, user, requests: list[Request], collection_id: UUID, folder_map: dict[UUID, UUID], workspace_id) -> dict[UUID, UUID]:
+        mapping: dict[UUID, UUID] = {}
         for r in requests:
             new = _clone(r, collection_id=collection_id, folder_id=folder_map.get(r.folder_id) if r.folder_id else None,
                          workspace_id=workspace_id, user_id=user.id, updated_by=user.id, is_favorite=False)
@@ -69,7 +70,8 @@ class CollectionTools:
                 self.db.add(_clone(r.authorization, request_id=new.id))
             for e in r.examples:
                 self.db.add(_clone(e, request_id=new.id, workspace_id=workspace_id, user_id=user.id))
-        return len(requests)
+            mapping[r.id] = new.id
+        return mapping
 
     def _copy_folders(self, user, folders: list[Folder], collection_id: UUID, root_parent: UUID | None, roots: set[UUID], workspace_id,
                       rename_roots: bool = False) -> dict[UUID, UUID]:
@@ -98,28 +100,30 @@ class CollectionTools:
                     roots.add(f.id)
         return mapping
 
-    def duplicate_collection(self, user, collection_id: UUID) -> dict[str, Any]:
-        source = self._collection(user, collection_id)
-        access.check_can_create(self.db, user, source.workspace_id)
+    def copy_collection(self, user, source: Collection, workspace_id, name: str) -> tuple[Collection, dict[UUID, UUID], dict[UUID, UUID]]:
+        """A full copy of `source` in `workspace_id` (not committed). Returns it with folder and request id maps (original → copy)."""
         requests = self.db.query(Request).filter(Request.collection_id == source.id).all()
         if len(requests) > MAX_COPY_REQUESTS:
-            raise WorkspaceRuleError(f"This collection is too big to duplicate here ({len(requests)} requests).")
-        name = _free_name(self.db, source.workspace_id, source.name)
-        dup = _clone(source, name=name, user_id=user.id, updated_by=user.id, is_favorite=False, docs_public_id=None,
+            raise WorkspaceRuleError(f"This collection is too big to copy here ({len(requests)} requests).")
+        dup = _clone(source, name=name, workspace_id=workspace_id, user_id=user.id, updated_by=user.id, is_favorite=False, docs_public_id=None,
                      forked_from_id=None, fork_base=None, forked_at=None)
-        if not access.can_edit(self.db, user, source) and isinstance(dup.auth, dict):
-            # a viewer's copy keeps the auth type but not the secret values (as with copying environments)
-            dup.auth = {k: ("" if k not in ("type", "api_key_in", "in", "key", "api_key_name") else v) for k, v in dup.auth.items()}
         self.db.add(dup)
         self.db.flush()
         for tag in source.tags:
             self.db.add(_clone(tag, collection_id=dup.id))
         folders = self.db.query(Folder).filter(Folder.collection_id == source.id).all()
-        mapping = self._copy_folders(user, folders, dup.id, None, {f.id for f in folders if f.parent_id is None}, source.workspace_id)
-        count = self._copy_requests(user, requests, dup.id, mapping, source.workspace_id)
+        folder_map = self._copy_folders(user, folders, dup.id, None, {f.id for f in folders if f.parent_id is None}, workspace_id)
+        request_map = self._copy_requests(user, requests, dup.id, folder_map, workspace_id)
+        return dup, folder_map, request_map
+
+    def duplicate_collection(self, user, collection_id: UUID) -> dict[str, Any]:
+        source = self._collection(user, collection_id)
+        access.check_can_create(self.db, user, source.workspace_id)
+        name = _free_name(self.db, source.workspace_id, source.name)
+        dup, folder_map, request_map = self.copy_collection(user, source, source.workspace_id, name)
         self.db.commit()
         access.log(self.db, user, source.workspace_id, "duplicated", "collection", name, dup.id, f"from {source.name}")
-        return {"collection_id": str(dup.id), "name": name, "requests": count, "folders": len(mapping)}
+        return {"collection_id": str(dup.id), "name": name, "requests": len(request_map), "folders": len(folder_map)}
 
     def duplicate_folder(self, user, folder_id: UUID) -> dict[str, Any]:
         folder = self.db.get(Folder, folder_id)
@@ -148,7 +152,7 @@ class CollectionTools:
                 if sibling.position is not None and sibling.position > folder.position:
                     sibling.position += 1
             new_root.position = folder.position + 1
-        count = self._copy_requests(user, requests, collection.id, mapping, collection.workspace_id)
+        count = len(self._copy_requests(user, requests, collection.id, mapping, collection.workspace_id))
         access.touched(user, collection)
         self.db.commit()
         access.log(self.db, user, collection.workspace_id, "duplicated", "folder", new_root.name, new_root.id, f"in {collection.name}")
@@ -197,4 +201,16 @@ class CollectionTools:
             "monitors": [{"id": str(m.id), "name": m.name, "interval_minutes": m.interval_minutes, "active": m.active,
                           "last_status": m.last_status, "last_run_at": m.last_run_at.isoformat() if m.last_run_at else None} for m in monitors],
             "pinned": pinned, "can_edit": access.can_edit(self.db, user, c),
+            "forked_from": self._origin(user, c),
+            "forks": sum(1 for f in self.db.query(Collection).filter(Collection.forked_from_id == c.id).all() if access.can_read(self.db, user, f)),
         }
+
+    def _origin(self, user, c: Collection) -> dict[str, Any] | None:
+        if not c.forked_from_id and not c.fork_base:
+            return None
+        original = self.db.get(Collection, c.forked_from_id) if c.forked_from_id else None
+        if original is None or not access.can_read(self.db, user, original):
+            return {"id": None, "name": None, "available": False}
+        from app.models.workspace import Workspace
+        ws = self.db.get(Workspace, original.workspace_id) if original.workspace_id else None
+        return {"id": str(original.id), "name": original.name, "workspace": ws.name if ws else None, "available": True}

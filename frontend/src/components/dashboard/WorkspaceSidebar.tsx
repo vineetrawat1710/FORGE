@@ -31,6 +31,7 @@ type WorkspaceSidebarProps = {
   onDocsCollection?: (collectionId: string) => void
   onOverviewCollection?: (collectionId: string) => void
   onShareCollection?: (collectionId: string, name: string) => void
+  onForkCollection?: (collectionId: string, name: string) => void
   /** Move or copy the collection to another workspace (Postman's "Move" / "Copy to workspace") */
   onMoveCollection?: (collectionId: string, name: string, mode: 'move' | 'copy') => void
   onOpenCollectionSettings?: (collectionId: string) => void
@@ -77,6 +78,7 @@ export function WorkspaceSidebar({
   onDocsCollection,
   onOverviewCollection,
   onShareCollection,
+  onForkCollection,
   onMoveCollection,
   onOpenCollectionSettings,
   onOpenFolderSettings,
@@ -704,6 +706,7 @@ export function WorkspaceSidebar({
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMockCollection?.(collection.id); setMenuOpenId(null) }}>Mock collection</div>
                   <div className="ctx-menu-sep" />
                   {onShareCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onShareCollection(collection.id, collection.name); setMenuOpenId(null) }}>Share…</div>}
+                  {onForkCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onForkCollection(collection.id, collection.name); setMenuOpenId(null) }}>Fork…</div>}
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => void togglePin(collection.id)}>{pins.includes(collection.id) ? 'Unpin' : 'Pin to top'}</div>
                   {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => void duplicateCollection(collection.id)}>Duplicate</div>}
                   {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => openEditModal(collection.id, collection.name)}>Rename</div>}

@@ -4,7 +4,7 @@ import { EnvironmentSelector } from './EnvironmentSelector'
 import type { CollectionSummary, EnvironmentSummary, RequestItem } from '../../types/api'
 import { GlobalSearch } from './GlobalSearch'
 import { api } from '../../api'
-import { WorkspaceMenuItems, useOptionalWorkspace } from '../../workspaces'
+import { WorkspaceMenuItems, rememberedWorkspaceName, useOptionalWorkspace } from '../../workspaces'
 import { NotificationBell } from './NotificationBell'
 import type { NotificationItem } from '../../types/api'
 
@@ -73,14 +73,14 @@ export function TopNavigation({ lightTheme, aiOpen, showAIToggle = true, activeN
     <div className="brand"><span className="brand-mark">A</span><span>API Studio</span><span className="brand-ai">AI</span></div>
 
     <div className="menu-anchor" ref={workspaceRef}>
-      <button className="workspace-switcher" aria-haspopup="menu" aria-expanded={menu === 'workspace'} title={ws?.current?.name || 'Personal workspace'} onClick={() => setMenu(m => m === 'workspace' ? null : 'workspace')}>
-        <span className="ws-switcher-name">{ws?.current?.name || 'Personal workspace'}</span>
+      <button className="workspace-switcher" aria-haspopup="menu" aria-expanded={menu === 'workspace'} title={ws?.current?.name || rememberedWorkspaceName() || 'Personal workspace'} onClick={() => setMenu(m => m === 'workspace' ? null : 'workspace')}>
+        <span className="ws-switcher-name">{ws?.current?.name || rememberedWorkspaceName() || 'Personal workspace'}</span>
         {ws?.current?.role === 'viewer' && <small className="ws-menu-role">Viewer</small>}
         <ChevronDown size={14} className={menu === 'workspace' ? 'chev open' : 'chev'} />
       </button>
       {menu === 'workspace' && (
         <div className="top-menu workspace-menu" role="menu">
-          <div className="menu-title">{ws?.current?.name || 'Personal workspace'}</div>
+          <div className="menu-title">{ws?.current?.name || rememberedWorkspaceName() || 'Personal workspace'}</div>
           <div className="menu-stats">
             {ws?.isTeam && <span>{plural(ws.current?.member_count || ws.members.length, 'member')}</span>}
             <span>{plural(collections.length, 'collection')}</span>

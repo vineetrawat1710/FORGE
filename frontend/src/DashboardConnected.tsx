@@ -15,6 +15,7 @@ import { ApiCheckPanel } from './components/dashboard/ApiCheckPanel'
 import { MonitorsPanel } from './components/dashboard/MonitorsPanel'
 import { DocsPanel } from './components/dashboard/DocsPanel'
 import { CollectionOverviewPanel } from './components/dashboard/CollectionOverviewPanel'
+import { ForkComparePanel } from './components/dashboard/ForkComparePanel'
 import { ForgeAIPanel } from './components/dashboard/ForgeAIPanel'
 import { ConfirmHost, confirmDialog } from './components/dashboard/ConfirmDialog'
 import { TopNavigation } from './components/dashboard/TopNavigation'
@@ -25,7 +26,7 @@ import { useDirtyState, useSaveShortcut } from './hooks/useDirtyState'
 import { useRequestEditorState } from './hooks/useRequestEditorState'
 import { useWorkspaceData } from './hooks/useWorkspaceData'
 import { api, setCurrentWorkspaceId } from './api'
-import { CreateWorkspaceDialog, InviteBanner, InviteDialog, JoinFromLink, MoveToWorkspaceDialog, NoticeHost, WorkspaceProvider, notify, personalWorkspaceId, takeOpenInviteFlag, useWorkspaceState } from './workspaces'
+import { CreateWorkspaceDialog, InviteBanner, InviteDialog, JoinFromLink, ForkDialog, MoveToWorkspaceDialog, NoticeHost, WorkspaceProvider, notify, personalWorkspaceId, takeOpenInviteFlag, useWorkspaceState } from './workspaces'
 import { WorkspaceSettingsPanel } from './components/dashboard/WorkspaceSettingsPanel'
 import { executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from './utils/requestSerialization'
 import type { AgentChatMessage, AgentSuggestedRequest, RequestDraft, RequestItem, WrittenTest } from './types/api'
@@ -33,7 +34,7 @@ import { testsToScript } from './components/dashboard/WriteTests'
 import type { BodyType, RequestRow } from './RequestEditor'
 
 export default function DashboardConnected({ onSwitchWorkspace = () => window.location.reload() }: { onSwitchWorkspace?: (id: string) => void } = {}) {
-  const [activeNav, setActiveNav] = useState('Collections')
+  const [activeNav, setActiveNav] = useState(() => sessionStorage.getItem('forge_open_overview') ? 'Overview' : 'Collections')
   const [runnerCollectionId, setRunnerCollectionId] = useState<string | null>(null)
   const [mockCollectionId, setMockCollectionId] = useState<string | null>(null)
   const [settingsSection, setSettingsSection] = useState({ key: 'general', at: 0 })
@@ -55,7 +56,10 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
   const [monitorKey, setMonitorKey] = useState(0)
   const [docsCollectionId, setDocsCollectionId] = useState<string | null>(null)
   const [docsKey, setDocsKey] = useState(0)
-  const [overviewId, setOverviewId] = useState<string | null>(null)
+  const [overviewId, setOverviewId] = useState<string | null>(() => sessionStorage.getItem('forge_open_overview'))
+  useEffect(() => { sessionStorage.removeItem('forge_open_overview') }, [])
+  const [forkItem, setForkItem] = useState<{ id: string; name: string } | null>(null)
+  const [compareId, setCompareId] = useState<string | null>(null)
   const [runnerRunId, setRunnerRunId] = useState<string | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
@@ -87,6 +91,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
 
   const logout = useCallback(() => {
     setCurrentWorkspaceId(null)
+    localStorage.removeItem('forge_workspace_name')
     localStorage.removeItem('api_studio_access_token')
     localStorage.removeItem('api_studio_refresh_token')
     window.location.reload()
@@ -453,6 +458,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         onRunCollection={openRunner}
         onOverviewCollection={openOverview}
         onShareCollection={shareCollection}
+        onForkCollection={(id, name) => setForkItem({ id, name })}
         onRunFolder={(collectionId, folderId) => { setRunnerCollectionId(collectionId); setRunnerFolderId(folderId); setRunnerRunId(null); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
         onOpenFolderSettings={setFolderSettingsId}
         onRequestsChanged={requestEditor.syncRequests}
@@ -505,10 +511,13 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         />
       ) : activeNav === 'Overview' && overviewId ? (
         <CollectionOverviewPanel key={overviewId} collectionId={overviewId} onRun={openRunner} onDocs={openDocs} onShare={shareCollection}
+          onFork={(id, name) => setForkItem({ id, name })} onCompare={id => { setCompareId(id); setActiveNav('Compare'); setActiveHistoryId(null) }} onOpenCollection={openOverview}
           onMonitor={id => { setMonitorCollectionId(id); setMonitorKey(k => k + 1); setActiveNav('Monitors'); setActiveHistoryId(null) }}
           onAddRequest={id => handleCreateRequestInCollection(id)}
           onOpenRun={runId => { setRunnerCollectionId(overviewId); setRunnerFolderId(null); setRunnerRunId(runId); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
           onChanged={() => void workspace.load()} />
+      ) : activeNav === 'Compare' && compareId ? (
+        <ForkComparePanel key={compareId} collectionId={compareId} onOpenCollection={openOverview} onChanged={() => void workspace.load()} />
       ) : activeNav === 'Docs' ? (
         <DocsPanel key={docsKey} collections={workspace.collections} initialCollectionId={docsCollectionId}
           onAddRequest={id => handleCreateRequestInCollection(id)} onOpenCheck={() => { setActiveNav('API Check'); setActiveHistoryId(null) }} />
@@ -630,6 +639,14 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
     {createWorkspace && <CreateWorkspaceDialog forInvite={createWorkspace.forInvite} onClose={() => setCreateWorkspace(null)}
       onCreated={ws => { setCreateWorkspace(null); void pickWorkspace(ws.id, createWorkspace.forInvite ? 'invite' : undefined) }} />}
     {invitePeople && team.current && !team.current.is_personal && <InviteDialog workspace={team.current} onClose={() => setInvitePeople(false)} />}
+    {forkItem && <ForkDialog item={forkItem} onClose={() => setForkItem(null)} onDone={fork => {
+      setForkItem(null)
+      if (team.current && fork.workspace_id !== team.current.id) {
+        notify(`Forked into ${team.workspaces.find(w => w.id === fork.workspace_id)?.name || 'the workspace'} as “${fork.name}”.`)
+        sessionStorage.setItem('forge_open_overview', fork.collection_id)
+        void pickWorkspace(fork.workspace_id)
+      } else { notify(`Forked as “${fork.name}”.`); void workspace.load(); openOverview(fork.collection_id) }
+    }} />}
     {moveDialog && <MoveToWorkspaceDialog {...moveDialog} onClose={() => setMoveDialog(null)} onDone={text => { setMoveDialog(null); notify(text); void workspace.load(); void team.reload() }} />}
     <JoinFromLink onJoined={ws => void pickWorkspace(ws.id)} />
   </div></WorkspaceProvider>
