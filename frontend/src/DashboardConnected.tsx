@@ -487,7 +487,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
         />
       ) : activeNav === 'Docs' ? (
-        <DocsPanel key={docsKey} collections={workspace.collections} initialCollectionId={docsCollectionId} />
+        <DocsPanel key={docsKey} collections={workspace.collections} initialCollectionId={docsCollectionId}
+          onAddRequest={id => handleCreateRequestInCollection(id)} onOpenCheck={() => { setActiveNav('API Check'); setActiveHistoryId(null) }} />
       ) : activeNav === 'Mocks' ? (
         <MocksPanel
           collections={workspace.collections}

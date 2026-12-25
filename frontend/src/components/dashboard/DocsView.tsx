@@ -55,7 +55,7 @@ function CopyButton({ text }: { text: string }) {
   </button>
 }
 
-function Endpoint({ r, collectionAuth, lang, setLang, editable, onSaveDescription }: {
+export function Endpoint({ r, collectionAuth, lang, setLang, editable, onSaveDescription }: {
   r: DocsRequest; collectionAuth: DocsAuth; lang: Lang; setLang: (l: Lang) => void; editable: boolean; onSaveDescription?: (id: string, text: string) => Promise<void>
 }) {
   const [editing, setEditing] = useState(false)

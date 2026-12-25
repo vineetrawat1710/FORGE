@@ -1,16 +1,71 @@
 import { useEffect, useState } from 'react'
 import Markdown from 'react-markdown'
-import { Check, Copy, Download, ExternalLink, Globe, Pencil, Sparkles } from 'lucide-react'
+import { ArrowRight, Check, Copy, Download, ExternalLink, Globe, ListChecks, Pencil, Plus, Sparkles, Upload } from 'lucide-react'
 import { api } from '../../api'
-import type { CollectionDocs, CollectionSummary, DocsDraft } from '../../types/api'
+import type { CollectionDocs, CollectionSummary, DocsDraft, DocsRequest } from '../../types/api'
+import { addSampleCollection } from '../../utils/sampleCollection'
+import { requestImportCollection, requestNewCollection } from './EmptyBits'
 import { notify } from '../../workspaces'
-import { DocsView, docsToMarkdown } from './DocsView'
+import { DocsView, Endpoint, docsToMarkdown } from './DocsView'
 
-type Props = { collections: CollectionSummary[]; initialCollectionId?: string | null }
+type Props = { collections: CollectionSummary[]; initialCollectionId?: string | null; onAddRequest?: (collectionId: string) => void; onOpenCheck?: () => void }
+
+const EXAMPLE: DocsRequest = {
+  id: 'example', folder_id: null, name: 'Get an order', method: 'GET', url: '{{base_url}}/orders/{{order_id}}',
+  description: 'Returns one order with its line items, totals and shipping status.',
+  headers: [], query: [{ key: 'expand', value: 'items', description: 'Include the line items', enabled: true }],
+  body: null, body_type: 'none', auth: { type: 'bearer' },
+  examples: [{ name: 'OK', status_code: 200, reason: 'OK', body: JSON.stringify({ id: 'ord_1042', status: 'shipped', total: 84.5, currency: 'USD', items: [{ sku: 'HAT-01', qty: 2 }] }, null, 2) }],
+}
+
+/** Nothing to document yet: what to do next, beside a real endpoint as readers will see it. */
+function DocsStart({ collectionName, canEdit, onAddRequest, onOpenCheck }: { collectionName?: string; canEdit: boolean; onAddRequest?: () => void; onOpenCheck?: () => void }) {
+  const [adding, setAdding] = useState(false)
+  const [failed, setFailed] = useState('')
+  const [lang, setLang] = useState<'curl' | 'fetch' | 'python' | 'httpie'>('curl')
+  const sample = async () => {
+    setAdding(true); setFailed('')
+    try { await addSampleCollection() } catch (e) { setFailed(e instanceof Error ? e.message : 'Could not add the sample.') } finally { setAdding(false) }
+  }
+  return (
+    <div className="docs-start">
+      <div className="docs-start-steps">
+        <h2>{collectionName ? `${collectionName} has nothing to document yet` : 'Docs are written from your requests'}</h2>
+        <p>{collectionName ? 'Each request you add becomes a section of this page, with its parameters, body and code samples.' : 'Put requests in a collection and this page lays them out: every endpoint, its parameters, body, sample responses and code.'}</p>
+        <ol>
+          <li>
+            <b>{collectionName ? 'Add the first request' : 'Start a collection'}</b>
+            <span>{collectionName ? 'Or let API Check read your API docs and fill it for you.' : 'Make one, import a Postman or OpenAPI file, or add our small sample.'}</span>
+            {canEdit && <div className="docs-start-actions">
+              {collectionName ? <>
+                <button type="button" className="primary-button" onClick={onAddRequest}><Plus size={13} /> Add a request</button>
+                <button type="button" className="outline-button" onClick={onOpenCheck}><ListChecks size={13} /> Build it with API Check</button>
+              </> : <>
+                <button type="button" className="primary-button" disabled={adding} onClick={() => void sample()}><Sparkles size={13} /> {adding ? 'Adding…' : 'Add the sample'}</button>
+                <button type="button" className="outline-button" onClick={requestImportCollection}><Upload size={13} /> Import</button>
+                <button type="button" className="outline-button" onClick={requestNewCollection}><Plus size={13} /> New collection</button>
+              </>}
+            </div>}
+            {failed && <small role="alert" className="docs-start-error">{failed}</small>}
+          </li>
+          <li><b>Describe it</b><span>Write a line per request, or let Forge AI draft the overview and descriptions. You review them before anything is saved.</span></li>
+          <li><b>Publish a link</b><span>Anyone with the link can read the docs without an account. Keys and tokens are hidden.</span></li>
+        </ol>
+        {!collectionName && onOpenCheck && <button type="button" className="docs-start-check" onClick={onOpenCheck}>Have an OpenAPI file or a docs page? API Check builds the collection <ArrowRight size={13} /></button>}
+      </div>
+      <figure className="docs-start-example">
+        <figcaption>Each request becomes a section like this</figcaption>
+        <div className="docs-start-frame">
+          <Endpoint r={EXAMPLE} collectionAuth={null} lang={lang} setLang={setLang} editable={false} />
+        </div>
+      </figure>
+    </div>
+  )
+}
 
 export const publicDocsLink = (id: string) => `${window.location.origin}/documentation/${id}`
 
-export function DocsPanel({ collections, initialCollectionId }: Props) {
+export function DocsPanel({ collections, initialCollectionId, onAddRequest, onOpenCheck }: Props) {
   const [collectionId, setCollectionId] = useState(initialCollectionId || collections[0]?.id || '')
   const [docs, setDocs] = useState<CollectionDocs | null>(null)
   const [error, setError] = useState('')
@@ -74,22 +129,23 @@ export function DocsPanel({ collections, initialCollectionId }: Props) {
 
   const missing = docs ? docs.requests.filter(r => !r.description).length + (docs.collection.overview ? 0 : 1) : 0
   const link = docs?.collection.public_id ? publicDocsLink(docs.collection.public_id) : null
+  const hasRequests = !!docs?.requests.length
 
   return (
     <main className="runner-panel docs-panel">
       <header className="runner-head docs-head">
         <div>
           <h1>Documentation</h1>
-          <p>Every endpoint of the collection on one page, with code samples. {docs?.can_edit ? 'Write it yourself or let Forge AI draft what’s missing, then publish a read-only link.' : ''}</p>
+          <p>Every endpoint of a collection on one page, with code samples. {docs?.can_edit && hasRequests ? 'Write it yourself or let Forge AI draft what’s missing, then publish a read-only link.' : ''}</p>
         </div>
         <div className="docs-actions">
-          <select value={collectionId} onChange={e => setCollectionId(e.target.value)} aria-label="Collection">
+          {collections.length > 0 && <select value={collectionId} onChange={e => setCollectionId(e.target.value)} aria-label="Collection">
             {collections.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          {docs?.can_edit && <button type="button" className="outline-button" disabled={drafting || !missing} title={missing ? undefined : 'Every endpoint has a description'} onClick={() => void writeWithAI()}>
+          </select>}
+          {docs?.can_edit && hasRequests && <button type="button" className="outline-button" disabled={drafting || !missing} title={missing ? undefined : 'Every endpoint has a description'} onClick={() => void writeWithAI()}>
             <Sparkles size={13} /> {drafting ? 'Writing…' : missing ? `Write docs with AI (${missing} missing)` : 'All documented'}</button>}
-          <button type="button" className="outline-button" disabled={!docs} onClick={exportMarkdown}><Download size={13} /> Markdown</button>
-          {docs?.can_edit && <button type="button" className={link ? 'outline-button' : 'primary-button'} disabled={busy} onClick={() => void togglePublish()}><Globe size={13} /> {link ? 'Unpublish' : 'Publish'}</button>}
+          {hasRequests && <button type="button" className="outline-button" onClick={exportMarkdown}><Download size={13} /> Markdown</button>}
+          {docs?.can_edit && (hasRequests || link) && <button type="button" className={link ? 'outline-button' : 'primary-button'} disabled={busy} onClick={() => void togglePublish()}><Globe size={13} /> {link ? 'Unpublish' : 'Publish'}</button>}
         </div>
       </header>
       {link && (
@@ -102,8 +158,10 @@ export function DocsPanel({ collections, initialCollectionId }: Props) {
       )}
       {error && <div className="runner-banner bad docs-error">{error}</div>}
       {!collections.length ? (
-        <div className="docs-none"><strong>No collections yet</strong><p>Documentation is made from a collection’s requests. Make or import a collection, or let API Check build one from your API docs.</p></div>
-      ) : !docs ? <p className="docs-loading">Loading…</p> : (
+        <DocsStart canEdit onOpenCheck={onOpenCheck} />
+      ) : !docs ? <p className="docs-loading">Loading…</p> : !hasRequests && !link ? (
+        <DocsStart collectionName={docs.collection.name} canEdit={docs.can_edit} onAddRequest={() => onAddRequest?.(collectionId)} onOpenCheck={onOpenCheck} />
+      ) : (
         <DocsView docs={docs} editable={docs.can_edit}
           onSaveDescription={async (id, text) => { await api.docs.save(collectionId, { descriptions: { [id]: text } }); await load() }}
           top={draft && (
