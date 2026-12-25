@@ -101,10 +101,10 @@ export function ApiCheckPanel({ requests, canEdit, onRefresh, onOpenRequest, onO
     } else { setResults([]); setSummary(null); setRunId(null); setReport(null); setFilter('all') }
   }
 
-  const read = async () => {
+  const read = () => readFrom(source === 'link' ? { url: url.trim() } : source === 'paste' ? { content: text } : { content: file?.content || '', filename: file?.name })
+  const readFrom = async (value: { url?: string; content?: string; filename?: string }) => {
     setReading(true); setReadError('')
     try {
-      const value = source === 'link' ? { url: url.trim() } : source === 'paste' ? { content: text } : { content: file?.content || '', filename: file?.name }
       const c = await api.checks.read(value)
       show(c)
       void loadPast()
@@ -229,6 +229,13 @@ export function ApiCheckPanel({ requests, canEdit, onRefresh, onOpenRequest, onO
               <Sparkles size={13} /> {reading ? 'Reading the docs…' : 'Read the docs'}
             </button>
             {reading && <small className="check-hint">Long docs are read in parts; this can take a minute.</small>}
+            {!past.length && (
+              <ul className="check-reads">
+                <li><b>OpenAPI 3 / Swagger 2</b><span>JSON or YAML, read exactly</span></li>
+                <li><b>Docs pages</b><span>any page that lists endpoints, read by Forge AI</span></li>
+                <li><b>README, Markdown</b><span>endpoint lists, cURL examples</span></li>
+              </ul>
+            )}
 
             {past.length > 0 && (
               <div className="runner-requests check-past">
@@ -281,12 +288,12 @@ export function ApiCheckPanel({ requests, canEdit, onRefresh, onOpenRequest, onO
         </section>
 
         <section className={`runner-results ${!check ? 'idle' : ''}`} aria-label="Check results" aria-live="polite">
-          {!check && (
+          {!check && <>
             <div className="empty-split runner-empty-split">
               <div className="es-text">
                 <strong>Test a whole API at once</strong>
                 <p>Instead of sending endpoints one by one, point Forge at the docs. It builds the requests and tests, runs every endpoint against your server, and explains each failure.</p>
-                <ul>
+                <ul className="es-list">
                   <li><span>Order</span>creates first, then reads, updates and deletes</li>
                   <li><span>Ids</span>the id from a create is used by the calls after it</li>
                   <li><span>Safe</span>deletes and payments are skipped unless you include them</li>
@@ -294,12 +301,30 @@ export function ApiCheckPanel({ requests, canEdit, onRefresh, onOpenRequest, onO
               </div>
               <div className="es-ghost" aria-hidden="true">
                 <div className="es-ghost-head"><span>4 endpoints</span><span className="ok">3 match docs</span><span className="bad">1 differs</span><span className="es-sample">Sample</span></div>
-                {[['POST', 'Create a pet', '201', 'matches docs', 'ok'], ['GET', 'List pets', '200', 'matches docs', 'ok'], ['GET', 'Get a pet', '200', 'matches docs', 'ok'], ['PUT', 'Update a pet', '400', 'docs say 200', 'bad']].map(([m, n, s, d, k]) => (
-                  <div className="es-run" key={n}><span className={`es-mark ${k}`}>{k === 'ok' ? '✓' : '✕'}</span><b className={`method-${m.toLowerCase()}`}>{m}</b><span className="es-name">{n}</span><span className={k}>{d}</span><span className={k}>{s}</span></div>
+                {[['POST', 'Create a pet', '201', 'matches docs', 'ok'], ['GET', 'List pets', '200', 'matches docs', 'ok'], ['GET', 'Get a pet', '200', 'matches docs', 'ok'], ['PUT', 'Update a pet', '400', 'docs say 200', 'bad']].map(([m, n, st, d, k]) => (
+                  <div className="es-run es-check" key={n}><span className={`es-mark ${k}`}>{k === 'ok' ? '✓' : '✕'}</span><b className={`method-${m.toLowerCase()}`}>{m}</b><span className="es-name">{n}</span><span className={k === 'ok' ? '' : 'warn'}>{d}</span><span className={k}>{st}</span></div>
                 ))}
               </div>
             </div>
-          )}
+            <div className="runner-card fill">
+              <div className="runner-card-ghost" aria-hidden="true">
+                <div className="runner-card-head"><strong>3 of 4 endpoints work as documented</strong><span>Forge AI</span><span className="es-sample">Sample report</span></div>
+                <ul className="check-ghost-points">
+                  {[['cause', 'Cause', 'Update a pet returns 400: the API requires “status”, which the docs mark optional.'],
+                    ['fix', 'Fix', 'Send "status": "available" in the body, or mark it required in the spec.'],
+                    ['data', 'Result', 'Create, list and get match the docs; the new pet’s id was reused by the calls after it.'],
+                    ['next_step', 'Next', 'Fix with AI and re-run only the failing endpoint, then monitor it hourly.']].map(([k, l, t]) => (
+                    <li key={k}><span className={`run-kind k-${k}`}>{l}</span><p>{t}</p></li>
+                  ))}
+                </ul>
+                <div className="check-ghost-actions"><span>Fix with AI and re-run failures</span><span>Run again</span><span>Monitor hourly</span><span>Markdown</span><span>JSON</span></div>
+              </div>
+              <div className="runner-card-foot">
+                <span>Want to see it work first? Check the public Petstore API: 19 endpoints, no setup.</span>
+                <button type="button" className="primary-button" disabled={!canEdit || reading} onClick={() => { setSource('link'); setUrl(SAMPLE_URL); void readFrom({ url: SAMPLE_URL }) }}><Play size={13} /> {reading ? 'Reading…' : 'Try it on the Petstore'}</button>
+              </div>
+            </div>
+          </>}
 
           {check && !results.length && !running && !error && (
             <div className="runner-card fill">

@@ -3,6 +3,7 @@ import { Pause, Play, Plus, Trash2 } from 'lucide-react'
 import { api, type RunResult } from '../../api'
 import type { CollectionSummary, EnvironmentSummary, MonitorItem, RequestItem, SavedRunDetail } from '../../types/api'
 import { notify } from '../../workspaces'
+import { CollectionActions } from './EmptyBits'
 import { RunDots, RunReportCard, RunResultList, ago, fmtDuration } from './RunViews'
 
 type Props = {
@@ -157,7 +158,13 @@ export function MonitorsPanel({ collections, environments, requests, canEdit, in
           {canEdit && collections.length > 0 && !creating && (
             <button type="button" className="runner-file pick" onClick={() => { setCreating(true); setError(''); setDraft(d => ({ ...d, name: '', webhook_url: '', collection_id: d.collection_id || collections[0].id })) }}><Plus size={14} /> New monitor</button>
           )}
-          {!collections.length && <p className="runner-empty">Monitors run a collection. Make or import one first.</p>}
+          {!collections.length && (
+            <div className="runner-noc">
+              <strong>Nothing to monitor yet</strong>
+              <p>A monitor runs one collection on a schedule. Make a collection, import one from Postman, or let API Check build one from your docs.</p>
+              <CollectionActions />
+            </div>
+          )}
           {monitors && monitors.length > 0 && (
             <ul className="monitor-list">
               {monitors.map(m => (
@@ -171,10 +178,10 @@ export function MonitorsPanel({ collections, environments, requests, canEdit, in
               ))}
             </ul>
           )}
-          {monitors && !monitors.length && !creating && collections.length > 0 && <p className="runner-empty">No monitors yet.</p>}
+          {monitors && !monitors.length && !creating && collections.length > 0 && <p className="runner-empty">No monitors yet in this workspace.</p>}
         </section>
 
-        <section className="runner-results" aria-label="Monitor">
+        <section className={`runner-results ${monitors && !monitors.length && !creating ? 'idle' : ''}`} aria-label="Monitor">
           {creating ? (
             <div className="runner-card fill monitor-card">
               <div className="runner-card-head"><strong>New monitor</strong><span>the first run happens within a few minutes</span></div>
@@ -224,18 +231,41 @@ export function MonitorsPanel({ collections, environments, requests, canEdit, in
                 <RunResultList results={run.results as RunResult[]} onOpen={onOpenRequest ? (id => { const saved = requests.find(r => r.id === id); if (saved) onOpenRequest(saved) }) : undefined} />
               </>}
             </>}
-          </> : monitors && !monitors.length ? (
+          </> : monitors && !monitors.length ? <>
             <div className="empty-split runner-empty-split">
               <div className="es-text">
                 <strong>Know when your API breaks</strong>
                 <p>A monitor runs a collection, with its tests, every few minutes to once a week. When a run fails, everyone in the workspace is told, with Forge AI’s explanation of why.</p>
-                <ul>
-                  <li><span>Schedule</span>5 minutes to weekly</li>
-                  <li><span>Alerts</span>the bell, Slack, Discord or any webhook</li>
+                <ul className="es-list">
+                  <li><span>Schedule</span>every 5 minutes to once a week</li>
+                  <li><span>Alerts</span>the bell at the top, Slack, Discord or any webhook</li>
+                  <li><span>History</span>every run is kept, with its report</li>
                 </ul>
               </div>
+              <div className="es-ghost" aria-hidden="true">
+                <div className="es-ghost-head"><span>Orders API</span><span>every 15 min</span><span className="es-sample">Sample</span></div>
+                {[['Passing', 'status', 'ok'], ['96%', 'passed (last 24)', ''], ['412 ms', 'average run', '']].map(([v, l, k]) => (
+                  <div className="es-run es-stat" key={l}><span className={`es-mark ${k}`}>{k ? '●' : ''}</span><b className={k}>{v}</b><span className="es-name">{l}</span></div>
+                ))}
+              </div>
             </div>
-          ) : null}
+            <div className="runner-card fill">
+              <div className="runner-card-ghost" aria-hidden="true">
+                <div className="runner-card-head"><strong>Run history</strong><span>height is run time</span><span className="es-sample">Sample</span></div>
+                <div className="run-dots ghost">
+                  {Array.from({ length: 36 }, (_, i) => <span key={i} className={i === 22 || i === 23 ? 'bad' : 'ok'}><i style={{ height: `${30 + ((i * 37) % 55)}%` }} /></span>)}
+                </div>
+                <ul className="check-ghost-points">
+                  <li><span className="run-kind k-cause">Alert</span><p>Orders API: failing. GET /orders/{'{{id}}'} returns 500 since the 10:15 run. Forge AI: the database pool is exhausted.</p></li>
+                  <li><span className="run-kind k-data">Alert</span><p>Orders API recovered: all 12 requests pass again.</p></li>
+                </ul>
+              </div>
+              <div className="runner-card-foot">
+                <span>{collections.length ? 'Pick a collection and a schedule; the first run happens within a few minutes.' : 'Monitors need a collection with saved requests: make or import one from the left.'}</span>
+                {canEdit && collections.length > 0 && <button type="button" className="primary-button" onClick={() => { setCreating(true); setError('') }}><Plus size={13} /> New monitor</button>}
+              </div>
+            </div>
+          </> : null}
         </section>
       </div>
     </main>

@@ -1136,3 +1136,33 @@
 .workspace-app .bell-text b{font-weight:600;color:var(--text)}
 .workspace-app .bell-text small{font-size:12px;line-height:1.4}
 .workspace-app .bell-text em{font-style:normal;font-size:11px;opacity:.8}
+
+/* Top bar: the bell sits in a menu anchor; same 32px box as the icons beside it */
+.workspace-app .top-actions>.menu-anchor{display:inline-flex;align-items:center}
+.workspace-app .top-actions .bell-button{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin:0;padding:0;line-height:1}
+.workspace-app .top-actions .bell-button svg{display:block}
+
+/* Empty states of API check and monitors */
+.workspace-app .es-text ul.es-list li{display:grid;grid-template-columns:74px minmax(0,1fr);gap:6px}
+.workspace-app .es-text ul.es-list li span{min-width:0;margin:0}
+.workspace-app .es-run.es-check{grid-template-columns:16px 58px minmax(0,1fr) auto 36px}
+.workspace-app .es-run.es-check>span:nth-child(4){white-space:nowrap;color:var(--text-muted)}
+.workspace-app .es-run.es-check>span.warn{color:#e0a040}
+.workspace-app .es-run .ok{color:#22a55a}.workspace-app .es-run .bad{color:#e05a5a}
+.workspace-app .es-run.es-stat{grid-template-columns:16px 96px minmax(0,1fr)}
+.workspace-app .es-run.es-stat b{font-size:13px;color:var(--text)}
+.workspace-app .es-run.es-stat b.ok{color:#22a55a}
+.workspace-app .check-ghost-points{list-style:none;margin:0;padding:6px 0}
+.workspace-app .check-ghost-points li{display:grid;grid-template-columns:78px minmax(0,1fr);gap:10px;padding:8px 14px;font-size:12.5px}
+.workspace-app .check-ghost-points p{margin:0;color:var(--text);line-height:1.5}
+.workspace-app .check-ghost-actions{display:flex;flex-wrap:wrap;gap:8px;padding:6px 14px 14px}
+.workspace-app .check-ghost-actions span{display:inline-flex;align-items:center;height:28px;padding:0 12px;border:1px solid var(--border);border-radius:6px;color:var(--text-muted);font-size:12px}
+.workspace-app .check-ghost-actions span:first-child{border-color:var(--accent-solid);background:var(--accent-solid);color:var(--on-accent,#fff)}
+.workspace-app .run-dots.ghost{height:96px;border-bottom:1px solid var(--border)}
+.workspace-app .run-dots.ghost span{flex:1;max-width:none;height:100%;display:flex;align-items:flex-end}
+.workspace-app .run-dots.ghost span i{display:block;width:100%;border-radius:2px;background:#22a55a;opacity:.75}
+.workspace-app .run-dots.ghost span.bad i{background:#e05a5a}
+.workspace-app .check-reads{list-style:none;margin:4px 0 0;padding:12px 0 0;border-top:1px solid var(--border);display:grid;gap:10px}
+.workspace-app .check-reads li{display:flex;flex-direction:column;gap:2px;font-size:12px;color:var(--text-muted)}
+.workspace-app .check-reads b{color:var(--text);font-weight:600;font-size:12.5px}
+.workspace-app .runner-card-foot .primary-button:disabled{opacity:.55;cursor:not-allowed}
