@@ -100,7 +100,7 @@ class Edit {
     let set = op.selectionSet as Mutable<SelectionSetNode>
     const chain: Array<{ node: Mutable<FieldNode>; set: Mutable<SelectionSetNode>; def: GraphQLField<unknown, unknown> }> = []
     for (const name of path) {
-      const def = type?.getFields()[name]
+      const def: GraphQLField<unknown, unknown> | undefined = type?.getFields()[name]
       if (!def) return null
       let node = set.selections.find(s => s.kind === 'Field' && s.name.value === name && !s.alias) as Mutable<FieldNode> | undefined
       if (!node) {
@@ -110,7 +110,7 @@ class Edit {
         for (const a of def.args) if (isNonNullType(a.type) && a.defaultValue === undefined) this.addArg(op, node, a.name, a.type)
       }
       chain.push({ node, set, def })
-      const named = getNamedType(def.type)
+      const named: unknown = getNamedType(def.type)
       type = isContainer(named) ? named : null
       if (type && !node.selectionSet) node.selectionSet = { kind: 'SelectionSet', selections: [] } as never
       if (node.selectionSet) set = node.selectionSet as Mutable<SelectionSetNode>
@@ -139,7 +139,7 @@ class Edit {
   tidy(op: Mutable<OperationDefinitionNode> | null) {
     if (!op) return
     const used = variablesUsed(op.selectionSet)
-    const defs = (op.variableDefinitions || []) as Array<{ variable: { name: { value: string } } }>
+    const defs = (op.variableDefinitions || []) as unknown as Array<{ variable: { name: { value: string } } }>
     const gone = defs.filter(d => !used.has(d.variable.name.value)).map(d => d.variable.name.value)
     op.variableDefinitions = defs.filter(d => used.has(d.variable.name.value)) as never
     if (this.vars) for (const g of gone) if (!Object.values(this.doc.definitions).some(d => d.kind === 'OperationDefinition' && variablesUsed((d as OperationDefinitionNode).selectionSet).has(g))) delete this.vars[g]
@@ -181,7 +181,7 @@ export function toggleField(query: string, variables: string, schema: GraphQLSch
   }
   if (!r.op.selectionSet.selections.length) e.doc.definitions = e.doc.definitions.filter(d => d !== (r.op as unknown)) as never
   e.tidy(r.op.selectionSet.selections.length ? r.op : null)
-  if (!r.op.selectionSet.selections.length && e.vars) for (const d of (r.op.variableDefinitions || []) as Array<{ variable: { name: { value: string } } }>) delete e.vars[d.variable.name.value]
+  if (!r.op.selectionSet.selections.length && e.vars) for (const d of (r.op.variableDefinitions || []) as unknown as Array<{ variable: { name: { value: string } } }>) delete e.vars[d.variable.name.value]
   return e.out()
 }
 

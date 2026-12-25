@@ -67,8 +67,8 @@ export function schemaForAI(schema: GraphQLSchema, prompt: string, limit = 45000
     if (depth >= 3) continue
     if (isObjectType(type) || isInterfaceType(type) || isInputObjectType(type)) {
       for (const f of Object.values(type.getFields())) {
-        queue.push([getNamedType(f.type) as GraphQLNamedType, depth + 1])
-        for (const a of ('args' in f ? f.args : [])) queue.push([getNamedType(a.type) as GraphQLNamedType, depth + 1])
+        queue.push([getNamedType(f.type) as unknown as GraphQLNamedType, depth + 1])
+        for (const a of ('args' in f ? f.args : [])) queue.push([getNamedType(a.type) as unknown as GraphQLNamedType, depth + 1])
       }
     }
   }
