@@ -1,6 +1,6 @@
 """Collection scripts; positions for reordering requests and folders
 
-Revision ID: 20261229_collection_scripts_positions
+Revision ID: 20261229_col_scripts_positions
 Revises: 20261228_add_folders
 Create Date: 2026-12-29 10:00:00.000000
 
@@ -9,7 +9,7 @@ from alembic import op
 import sqlalchemy as sa
 
 
-revision = "20261229_collection_scripts_positions"
+revision = "20261229_col_scripts_positions"
 down_revision = "20261228_add_folders"
 branch_labels = None
 depends_on = None
