@@ -38,6 +38,13 @@ def place_request(request_id: UUID, payload: PlaceRequest, current_user: UserRes
     return {"placed": True}
 
 
+@router.post("/{folder_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_folder(folder_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """Copies the folder with everything inside it, placed right after the original."""
+    from app.services.collection_tools import CollectionTools
+    return CollectionTools(db).duplicate_folder(current_user, folder_id)
+
+
 @router.delete("/{folder_id}")
 def delete_folder(folder_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     return {"requests_deleted": FolderService(db).delete(current_user, folder_id)}

@@ -15,6 +15,8 @@ type Props = {
   initialCollectionId?: string | null
   /** Run just this folder (and its folders) of the collection. */
   initialFolderId?: string | null
+  /** Open this saved run's report (e.g. from a collection's overview). */
+  initialRunId?: string | null
   onOpenRequest?: (request: RequestItem) => void
 }
 
@@ -58,7 +60,7 @@ function SampleButton() {
 }
 
 
-export function RunnerPanel({ collections, requests, folders = [], environments, initialCollectionId, initialFolderId, onOpenRequest }: Props) {
+export function RunnerPanel({ collections, requests, folders = [], environments, initialCollectionId, initialFolderId, initialRunId, onOpenRequest }: Props) {
   const [collectionId, setCollectionId] = useState(initialCollectionId || collections[0]?.id || '')
   const [folderId, setFolderId] = useState<string>(initialFolderId || '')
   const [order, setOrder] = useState<string[]>([])
@@ -100,6 +102,7 @@ export function RunnerPanel({ collections, requests, folders = [], environments,
   useEffect(() => () => abort.current?.abort(), [])
   const loadRecent = () => api.runs.list({ limit: 12 }).then(setRecent).catch(() => { /* the list is a convenience */ })
   useEffect(() => { void loadRecent() }, [])
+  useEffect(() => { if (initialRunId) api.runs.get(initialRunId).then(r => openSaved(r), () => setError('Could not open that run.')) }, [initialRunId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const openSaved = async (run: SavedRun) => {
     try {

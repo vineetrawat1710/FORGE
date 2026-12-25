@@ -27,6 +27,12 @@ def create_collection(payload: CollectionCreate, current_user: UserResponse = De
     return CollectionService(db).create(current_user, payload)
 
 
+@router.get("/pins", summary="The collections you pinned to the top of your sidebar")
+def list_pins(current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> list[str]:
+    from app.services.collection_tools import CollectionTools
+    return CollectionTools(db).pins(current_user)
+
+
 @router.get("/{collection_id}", response_model=CollectionResponse)
 def get_collection(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> CollectionResponse:
     return CollectionService(db).get(current_user, collection_id)
@@ -55,6 +61,32 @@ def favorite_collection(collection_id: UUID, current_user: UserResponse = Depend
 @router.delete("/{collection_id}/favorite", response_model=CollectionResponse)
 def unfavorite_collection(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> CollectionResponse:
     return CollectionService(db).set_favorite(current_user, collection_id, False)
+
+
+@router.post("/{collection_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_collection(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """A full copy in the same workspace: folders, requests, examples, auth, variables, scripts, overview."""
+    from app.services.collection_tools import CollectionTools
+    return CollectionTools(db).duplicate_collection(current_user, collection_id)
+
+
+@router.post("/{collection_id}/pin")
+def pin_collection(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> list[str]:
+    from app.services.collection_tools import CollectionTools
+    return CollectionTools(db).pin(current_user, collection_id, True)
+
+
+@router.delete("/{collection_id}/pin")
+def unpin_collection(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> list[str]:
+    from app.services.collection_tools import CollectionTools
+    return CollectionTools(db).pin(current_user, collection_id, False)
+
+
+@router.get("/{collection_id}/overview")
+def collection_overview(collection_id: UUID, current_user: UserResponse = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
+    """Counts, the last runs, monitors and who changed it: the collection's overview tab."""
+    from app.services.collection_tools import CollectionTools
+    return CollectionTools(db).overview(current_user, collection_id)
 
 
 @router.post("/{collection_id}/run", summary="Run a collection (streams NDJSON events: start, result..., done)")

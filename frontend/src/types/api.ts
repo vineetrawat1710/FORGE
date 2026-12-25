@@ -326,3 +326,14 @@ export type CollectionDocs = {
   can_edit: boolean
 }
 export type DocsDraft = { overview: string | null; descriptions: { id: string; name: string; description: string }[]; message?: string }
+
+// ---------------------------------------------------------------- collection overview tab
+export type CollectionOverview = {
+  id: string; name: string; description: string | null; overview: string | null
+  created_at: string | null; created_by: string | null; updated_at: string | null; updated_by: string | null
+  requests: number; folders: number; described: number; methods: Record<string, number>
+  auth: string | null; variables: number; has_scripts: boolean; docs_public_id: string | null
+  runs: SavedRun[]
+  monitors: { id: string; name: string; interval_minutes: number; active: boolean; last_status: string | null; last_run_at: string | null }[]
+  pinned: boolean; can_edit: boolean
+}

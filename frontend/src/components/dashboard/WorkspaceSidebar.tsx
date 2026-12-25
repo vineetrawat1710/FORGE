@@ -1,4 +1,4 @@
-import { Bot, Folder, FolderOpen, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server, ListChecks, Activity, BookOpen } from 'lucide-react'
+import { Bot, Folder, FolderOpen, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server, ListChecks, Activity, BookOpen, Pin } from 'lucide-react'
 import { CollectionActions, IMPORT_COLLECTION_EVENT, NEW_COLLECTION_EVENT } from './EmptyBits'
 import { useState, useEffect, useMemo } from 'react'
 import { openExample } from './ExampleModal'
@@ -9,7 +9,7 @@ import { MoveToModal, type MoveTarget } from './MoveToModal'
 import { WORKSPACE_CHANGED_EVENT } from '../../utils/sampleCollection'
 import { ImportModal } from './ImportModal'
 import { api } from '../../api'
-import { useOptionalWorkspace } from '../../workspaces'
+import { notify, useOptionalWorkspace } from '../../workspaces'
 
 type WorkspaceSidebarProps = {
   activeNav: string
@@ -29,6 +29,8 @@ type WorkspaceSidebarProps = {
   onMockCollection?: (collectionId: string) => void
   onMonitorCollection?: (collectionId: string) => void
   onDocsCollection?: (collectionId: string) => void
+  onOverviewCollection?: (collectionId: string) => void
+  onShareCollection?: (collectionId: string, name: string) => void
   /** Move or copy the collection to another workspace (Postman's "Move" / "Copy to workspace") */
   onMoveCollection?: (collectionId: string, name: string, mode: 'move' | 'copy') => void
   onOpenCollectionSettings?: (collectionId: string) => void
@@ -73,13 +75,43 @@ export function WorkspaceSidebar({
   onMockCollection,
   onMonitorCollection,
   onDocsCollection,
+  onOverviewCollection,
+  onShareCollection,
   onMoveCollection,
   onOpenCollectionSettings,
   onOpenFolderSettings,
   onRunFolder,
   onRequestsChanged,
 }: WorkspaceSidebarProps) {
-  const canEdit = useOptionalWorkspace()?.canEdit ?? true
+  const team = useOptionalWorkspace()
+  const canEdit = team?.canEdit ?? true
+  // pinned collections come first, for each person on their own
+  const [pins, setPins] = useState<string[]>([])
+  const workspaceKey = team?.current?.id
+  useEffect(() => { api.collections.pins().then(setPins, () => setPins([])) }, [workspaceKey])
+  useEffect(() => {
+    const changed = (e: Event) => setPins((e as CustomEvent<string[]>).detail || [])
+    window.addEventListener('forge:pins-changed', changed)
+    return () => window.removeEventListener('forge:pins-changed', changed)
+  }, [])
+  const orderedCollections = useMemo(() => {
+    const at = new Map(pins.map((id, i) => [id, i]))
+    return [...collections.filter(c => at.has(c.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!), ...collections.filter(c => !at.has(c.id))]
+  }, [collections, pins])
+  const togglePin = async (id: string) => {
+    setMenuOpenId(null)
+    try { setPins(await api.collections.pin(id, !pins.includes(id))) } catch (e) { notify(e instanceof Error ? e.message : 'Could not pin it.') }
+  }
+  const duplicateCollection = async (id: string) => {
+    setMenuOpenId(null)
+    try { const r = await api.collections.duplicate(id); notify(`Made “${r.name}” with ${r.requests} request${r.requests === 1 ? '' : 's'}.`); onRefresh?.() }
+    catch (e) { notify(e instanceof Error ? e.message : 'Could not duplicate it.') }
+  }
+  const duplicateFolder = async (id: string) => {
+    setMenuOpenId(null)
+    try { const r = await api.folders.duplicate(id); notify(`Made “${r.name}”.`); onRefresh?.() }
+    catch (e) { notify(e instanceof Error ? e.message : 'Could not duplicate it.') }
+  }
   const toggleMenu = (id: string, _el?: Element) => setMenuOpenId(current => current === id ? null : id)
   // a row's menu opens under the row; near the bottom of the screen it moves up just enough to stay visible
   const fitMenu = (el: HTMLDivElement | null) => {
@@ -507,6 +539,7 @@ export function WorkspaceSidebar({
             <div className="ctx-menu-item" tabIndex={0} onClick={() => { onRunFolder?.(folder.collection_id, folder.id); setMenuOpenId(null) }}>Run folder</div>
             <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOpenFolderSettings?.(folder.id); setMenuOpenId(null) }}>Auth &amp; scripts</div>
             <div className="ctx-menu-item" tabIndex={0} onClick={() => openRenameFolder(folder)}>Rename</div>
+            {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => void duplicateFolder(folder.id)}>Duplicate</div>}
             <div className="ctx-menu-item" tabIndex={0} onClick={() => { setMoving({ kind: 'folder', id: folder.id, name: folder.name }); setMenuOpenId(null) }}>Move to…</div>
             <div className="ctx-menu-item danger" tabIndex={0} onClick={() => void handleDeleteFolder(folder)}>Delete</div>
           </div>
@@ -536,6 +569,8 @@ export function WorkspaceSidebar({
       .ctx-menu-item { padding: 6px 12px; cursor: pointer; font-size: 12px; text-align: left; color: var(--text); }
       .ctx-menu-item:hover { background: var(--surface-2); }
       .ctx-menu-item.danger { color: #ef4444; }
+      .ctx-menu-sep { height: 1px; margin: 4px 0; background: var(--border); }
+      .pinned-mark { flex: none; margin-left: 4px; color: var(--muted); transform: rotate(45deg); }
       .ctx-menu-item:focus-visible { outline: 1px solid var(--accent); background: var(--surface-2); }
       .explorer-heading:after { display: none !important; }
       .explorer-request-container.dragging, .explorer-folder.dragging > .explorer-group-heading { opacity: .45; }
@@ -595,11 +630,12 @@ export function WorkspaceSidebar({
           </div>
         ) : null}
         
-        {collections.map(collection => (
+        {orderedCollections.map(collection => (
           <div className={`explorer-group ${collapsedGroups.has(collection.id) ? 'collapsed' : ''} ${dropOn === collection.id ? 'drop-target' : ''}`} key={collection.id} {...dropProps(collection.id, collection.id, null)}>
             <button className={`explorer-group-heading ${menuOpenId === collection.id ? 'menu-open' : ''}`} type="button" onClick={() => toggleGroup(collection.id)} title={collection.name} style={{ display: 'flex', alignItems: 'center', width: '100%', paddingRight: '8px', paddingLeft: '10px', position: 'relative' }}>
               <Folder size={14} style={{ marginRight: '6px', color: 'var(--muted)', flexShrink: 0 }} />
               <div style={{ flex: 1, textAlign: 'left', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{collection.name}</div>
+              {pins.includes(collection.id) && <Pin size={11} className="pinned-mark" aria-label="Pinned" />}
               
               <div 
                 style={{ display: 'flex', alignItems: 'center', marginLeft: '4px', padding: '2px', cursor: 'pointer', borderRadius: '4px' }}
@@ -633,19 +669,28 @@ export function WorkspaceSidebar({
                   ref={fitMenu} style={{ position: 'absolute', right: '12px', top: '100%', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '4px', zIndex: 50, padding: '4px 0', boxShadow: '0 2px 8px rgba(0,0,0,0.1)', minWidth: '120px' }}
                   onClick={e => e.stopPropagation()}
                 >
-                  <div className="ctx-menu-item" tabIndex={0} onClick={() => openNewFolder(collection.id, null)}>Add folder</div>
-                  <div className="ctx-menu-item" tabIndex={0} onClick={() => { onRunCollection?.(collection.id); setMenuOpenId(null) }}>Run collection</div>
-                  <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMockCollection?.(collection.id); setMenuOpenId(null) }}>Mock collection</div>
+                  {onOverviewCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOverviewCollection(collection.id); setMenuOpenId(null) }}>Overview</div>}
                   {onDocsCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onDocsCollection(collection.id); setMenuOpenId(null) }}>View documentation</div>}
+                  <div className="ctx-menu-sep" />
+                  {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => openNewFolder(collection.id, null)}>Add folder</div>}
+                  <div className="ctx-menu-item" tabIndex={0} onClick={() => { onRunCollection?.(collection.id); setMenuOpenId(null) }}>Run collection</div>
                   {onMonitorCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMonitorCollection(collection.id); setMenuOpenId(null) }}>Monitor collection</div>}
+                  <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMockCollection?.(collection.id); setMenuOpenId(null) }}>Mock collection</div>
+                  <div className="ctx-menu-sep" />
+                  {onShareCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onShareCollection(collection.id, collection.name); setMenuOpenId(null) }}>Share…</div>}
+                  <div className="ctx-menu-item" tabIndex={0} onClick={() => void togglePin(collection.id)}>{pins.includes(collection.id) ? 'Unpin' : 'Pin to top'}</div>
+                  {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => void duplicateCollection(collection.id)}>Duplicate</div>}
+                  {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => openEditModal(collection.id, collection.name)}>Rename</div>}
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOpenCollectionSettings?.(collection.id); setMenuOpenId(null) }}>Variables, auth &amp; scripts</div>
-                  <div className="ctx-menu-item" tabIndex={0} onClick={() => openEditModal(collection.id, collection.name)}>Rename</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { handleExport(collection.id, collection.name); setMenuOpenId(null); }}>Export collection</div>
                   {onMoveCollection && <>
                     {canEdit && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMoveCollection(collection.id, collection.name, 'move'); setMenuOpenId(null) }}>Move to workspace…</div>}
                     <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMoveCollection(collection.id, collection.name, 'copy'); setMenuOpenId(null) }}>Copy to workspace…</div>
                   </>}
-                  <div className="ctx-menu-item danger" tabIndex={0} onClick={() => openDeleteModal(collection.id)}>Delete</div>
+                  {canEdit && <>
+                    <div className="ctx-menu-sep" />
+                    <div className="ctx-menu-item danger" tabIndex={0} onClick={() => openDeleteModal(collection.id)}>Delete</div>
+                  </>}
                 </div>
               )}
             </button>

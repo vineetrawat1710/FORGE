@@ -14,6 +14,7 @@ import { MocksPanel } from './components/dashboard/MocksPanel'
 import { ApiCheckPanel } from './components/dashboard/ApiCheckPanel'
 import { MonitorsPanel } from './components/dashboard/MonitorsPanel'
 import { DocsPanel } from './components/dashboard/DocsPanel'
+import { CollectionOverviewPanel } from './components/dashboard/CollectionOverviewPanel'
 import { ForgeAIPanel } from './components/dashboard/ForgeAIPanel'
 import { ConfirmHost, confirmDialog } from './components/dashboard/ConfirmDialog'
 import { TopNavigation } from './components/dashboard/TopNavigation'
@@ -54,6 +55,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
   const [monitorKey, setMonitorKey] = useState(0)
   const [docsCollectionId, setDocsCollectionId] = useState<string | null>(null)
   const [docsKey, setDocsKey] = useState(0)
+  const [overviewId, setOverviewId] = useState<string | null>(null)
+  const [runnerRunId, setRunnerRunId] = useState<string | null>(null)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
   const team = useWorkspaceState(onSwitchWorkspace)
@@ -321,6 +324,16 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
     setActiveHistoryId(null)
   }, [dirty, requestEditor, workspace])
 
+  const openRunner = (id: string) => { setRunnerCollectionId(id); setRunnerFolderId(null); setRunnerRunId(null); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }
+  const openDocs = (id: string) => { setDocsCollectionId(id); setDocsKey(k => k + 1); setActiveNav('Docs'); setActiveHistoryId(null) }
+  const openOverview = (id: string) => { setOverviewId(id); setActiveNav('Overview'); setActiveHistoryId(null) }
+  const shareCollection = (id: string, name: string) => {
+    const current = team.current
+    if (current && !current.is_personal) {
+      if (current.role === 'admin') setInvitePeople(true)
+      else notify(`Everyone in ${current.name} can already see “${name}”. Ask an admin to invite more people.`)
+    } else setMoveDialog({ kind: 'collection', item: { id, name }, mode: 'move' })
+  }
   const handleCreateRequestInCollection = useCallback((collectionId: string, folderId?: string | null) => {
     requestEditor.reset(collectionId, folderId)
     setActiveNav('Collections')
@@ -418,6 +431,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         examples={workspace.examples}
         activeRequestId={requestEditor.active?.id}
         onActiveNavChange={(nav) => {
+          setRunnerRunId(null)
           setActiveNav(nav)
           setActiveHistoryId(null)
         }}
@@ -436,13 +450,15 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         onCreateRequestInCollection={handleCreateRequestInCollection}
         onDuplicateRequest={handleDuplicateRequest}
         onOpenCollectionSettings={id => setCollectionSettings({ id, tab: 'variables' })}
-        onRunCollection={id => { setRunnerCollectionId(id); setRunnerFolderId(null); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
-        onRunFolder={(collectionId, folderId) => { setRunnerCollectionId(collectionId); setRunnerFolderId(folderId); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
+        onRunCollection={openRunner}
+        onOverviewCollection={openOverview}
+        onShareCollection={shareCollection}
+        onRunFolder={(collectionId, folderId) => { setRunnerCollectionId(collectionId); setRunnerFolderId(folderId); setRunnerRunId(null); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
         onOpenFolderSettings={setFolderSettingsId}
         onRequestsChanged={requestEditor.syncRequests}
         onMoveCollection={(id, name, mode) => setMoveDialog({ kind: 'collection', item: { id, name }, mode })}
         onMockCollection={id => { setMockCollectionId(id); setActiveNav('Mocks'); setActiveHistoryId(null) }}
-        onDocsCollection={id => { setDocsCollectionId(id); setDocsKey(k => k + 1); setActiveNav('Docs'); setActiveHistoryId(null) }}
+        onDocsCollection={openDocs}
         onMonitorCollection={id => { setMonitorCollectionId(id); setMonitorKey(k => k + 1); setActiveNav('Monitors'); setActiveHistoryId(null) }}
       />
       {activeNav === 'AI Assistant' ? (
@@ -466,6 +482,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           initialFolderId={runnerFolderId}
           environments={workspace.environments}
           initialCollectionId={runnerCollectionId}
+          initialRunId={runnerRunId}
           onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
         />
       ) : activeNav === 'API Check' ? (
@@ -486,6 +503,12 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           initialCollectionId={monitorCollectionId}
           onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
         />
+      ) : activeNav === 'Overview' && overviewId ? (
+        <CollectionOverviewPanel key={overviewId} collectionId={overviewId} onRun={openRunner} onDocs={openDocs} onShare={shareCollection}
+          onMonitor={id => { setMonitorCollectionId(id); setMonitorKey(k => k + 1); setActiveNav('Monitors'); setActiveHistoryId(null) }}
+          onAddRequest={id => handleCreateRequestInCollection(id)}
+          onOpenRun={runId => { setRunnerCollectionId(overviewId); setRunnerFolderId(null); setRunnerRunId(runId); setRunnerKey(k => k + 1); setActiveNav('Runner'); setActiveHistoryId(null) }}
+          onChanged={() => void workspace.load()} />
       ) : activeNav === 'Docs' ? (
         <DocsPanel key={docsKey} collections={workspace.collections} initialCollectionId={docsCollectionId}
           onAddRequest={id => handleCreateRequestInCollection(id)} onOpenCheck={() => { setActiveNav('API Check'); setActiveHistoryId(null) }} />
