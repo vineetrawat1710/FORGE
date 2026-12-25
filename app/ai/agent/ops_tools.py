@@ -21,6 +21,7 @@ OPS_PROMPT = """
 Saved runs, monitors, API checks and docs:
 - Every collection run (manual, monitor, API check, AI) is saved. For "did last night's run pass?", "why did the monitor fail?"
   use list_monitors and collection_runs, then run_details on the failing run, and explain each failure with cause and fix.
+  Only state what the saved runs show: a monitor with runs_so_far 0 has not run yet, so say that instead of a result.
 - "Check my whole API": if list_api_checks shows checks, run the newest check's collection with run_collection; otherwise run
   each collection (at most 3). If the workspace has no requests, say that the API Check page reads API docs and builds the tests.
 - create_monitor sets up a scheduled run of a collection; write_docs drafts the docs of a collection (and can publish them);
@@ -148,7 +149,7 @@ class OpsTools:
             last_failed = next((r for r in reversed(recent) if not r["passed"]), None)
             out.append({"name": m["name"], "collection": m["collection_name"], "environment": m["environment_name"], "schedule": m["interval_label"],
                         "active": m["active"], "last_status": m["last_status"], "last_error": _truncate(m["last_error"], 200),
-                        "last_run_at": m["last_run_at"], "recent_results": "".join("✓" if r["passed"] else "✗" for r in recent[-12:]),
+                        "last_run_at": m["last_run_at"] or "not run yet", "runs_so_far": len(recent), "recent_results": "".join("✓" if r["passed"] else "✗" for r in recent[-12:]),
                         "last_failed_run_id": last_failed["id"] if last_failed else None,
                         "last_failed_at": last_failed["created_at"] if last_failed else None})
         state.steps.append(AgentStep(tool="list_monitors", summary=f"Read {len(out)} monitor{'s' if len(out) != 1 else ''}"))
@@ -262,8 +263,8 @@ class OpsTools:
         picked = requests[:MAX_TEST_REQUESTS]
         if not self._confirmed(payload, "TESTS", cname):
             return self._ask(state, "TESTS", cname, f"Add tests to {cname}?",
-                             f"Writes tests for {len(picked)} request{'s' if len(picked) != 1 else ''} of {cname} from their last good response and adds them "
-                             "to each request's Tests. GET requests that were never sent are sent once; other requests need a send first.",
+                             (f"Writes tests for the request in {cname} from its last good response and adds them to its Tests. " if len(picked) == 1 else
+                              f"Writes tests for {len(picked)} requests of {cname} from their last good responses and adds them to each request's Tests. ") + "GET requests that were never sent are sent once; other requests need a send first.",
                              "Add tests")
         ws = access.current_workspace_id(self.db, user)  # type: ignore[attr-defined]
         report = []
