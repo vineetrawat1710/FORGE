@@ -2,8 +2,11 @@ import { api } from './api'
 import { builtinProviders, signIn, refreshToken, callbackUrl, type TokenResult } from './oauthSignIn'
 import type { CollectionSummary } from './types/api'
 import { getPrefs } from './prefs'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { BinaryBody, GraphQLBody, MultipartBody } from './components/dashboard/BodyFiles'
+import type { SchemaFetch } from './graphql/GraphQLEditor'
+// the GraphQL editor (schema, autocomplete, explorer) loads only when a GraphQL body is opened
+const GraphQLEditor = lazy(() => import('./graphql/GraphQLEditor'))
 import { Copy, Plus, Sparkles, Trash2 } from 'lucide-react'
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD' | 'OPTIONS'
@@ -332,7 +335,7 @@ function OAuth2Editor({ value, onChange, collectionId }: { value: RequestAuthori
 const BODY_MODES: Array<[BodyType, string]> = [['json', 'Raw JSON'], ['text', 'Text'], ['xml', 'XML'], ['multipart', 'Form Data'], ['form', 'x-www-form-urlencoded'], ['graphql', 'GraphQL'], ['binary', 'Binary']]
 const STRUCTURED: BodyType[] = ['multipart', 'graphql', 'binary']
 
-function BodyEditor({ value, onChange, disabled }: { value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; disabled?: boolean }) {
+function BodyEditor({ value, onChange, disabled, url = '', fetchSchema }: { value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; disabled?: boolean; url?: string; fetchSchema?: SchemaFetch }) {
   const mode = value.body_type
   const body = value.body || ''
   // each mode keeps its own text while you switch around (one body is saved: the selected mode's)
@@ -354,7 +357,7 @@ function BodyEditor({ value, onChange, disabled }: { value: RequestEditorValue; 
       : mode === 'json' || mode === 'xml' || mode === 'text' ? <div className="code-editor"><div className="code-lines" aria-hidden="true">{lines.map((_, index) => <span key={index}>{index + 1}</span>)}</div><textarea aria-label="Request body" value={body} onChange={event => setBody(event.target.value)} spellCheck={false} /></div>
       : mode === 'form' ? <EditorTable kind="form" rows={formRows} onChange={rows => setBody(rowsToUrlEncodedBody(rows))} />
       : mode === 'multipart' ? <MultipartBody body={value.body} onChange={setBody} />
-      : mode === 'graphql' ? <GraphQLBody body={value.body} onChange={setBody} />
+      : mode === 'graphql' ? <Suspense fallback={<GraphQLBody body={value.body} onChange={setBody} />}><GraphQLEditor body={value.body} onChange={setBody} url={url} fetchSchema={fetchSchema} /></Suspense>
       : mode === 'binary' ? <BinaryBody body={value.body} onChange={setBody} />
       : null}
     {jsonError && !disabled ? <small className="editor-field-error code-error">{jsonError}</small> : null}
@@ -412,12 +415,12 @@ export function ScriptEditor({ value, onChange, onAskAI }: { value: RequestEdito
   </div>
 }
 
-export default function RequestEditor({ method, activeTab, value, onChange, loading = false, onAskAI, collection, onEditCollection, inheritSource }: { method: string; activeTab: string; value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; loading?: boolean; onAskAI?: (prompt: string) => void; collection?: CollectionSummary | null; onEditCollection?: () => void; inheritSource?: AuthSource | null }) {
+export default function RequestEditor({ method, activeTab, value, onChange, loading = false, onAskAI, collection, onEditCollection, inheritSource, url, fetchSchema }: { method: string; activeTab: string; value: RequestEditorValue; onChange: (value: RequestEditorValue) => void; loading?: boolean; onAskAI?: (prompt: string) => void; collection?: CollectionSummary | null; onEditCollection?: () => void; inheritSource?: AuthSource | null; url?: string; fetchSchema?: SchemaFetch }) {
   const isGet = method.toUpperCase() === 'GET'
   if (loading) return <div className="editor-panel"><div className="editor-note">Loading request...</div></div>
   if (activeTab === 'Authorization') return <AuthorizationEditor value={value.authorization || { type: 'none' }} onChange={authorization => onChange(patchValue(value, { authorization }))} collection={collection} onEditCollection={onEditCollection} inheritSource={inheritSource} />
   if (activeTab === 'Headers') return <div className="editor-panel"><div className="editor-heading"><div><strong>Request headers</strong><span>Define metadata sent with the request.</span></div></div><EditorTable kind="header" rows={value.headers} onChange={headers => onChange(patchValue(value, { headers }))} /></div>
-  if (activeTab === 'Body') return <BodyEditor value={value} onChange={onChange} disabled={isGet} />
+  if (activeTab === 'Body') return <BodyEditor value={value} onChange={onChange} disabled={isGet} url={url} fetchSchema={fetchSchema} />
   if (activeTab === 'Scripts') return <ScriptEditor value={value} onChange={onChange} onAskAI={onAskAI} />
   if (activeTab === 'Settings') return <div className="editor-panel settings-editor"><label><input type="checkbox" checked={value.follow_redirects} onChange={event => onChange(patchValue(value, { follow_redirects: event.target.checked }))} /> Follow redirects</label><label><input type="checkbox" checked={value.verify_ssl} onChange={event => onChange(patchValue(value, { verify_ssl: event.target.checked }))} /> Verify SSL</label><label>Timeout <input type="number" min={1} max={300} value={value.timeout} onChange={event => onChange(patchValue(value, { timeout: Number(event.target.value) || 30 }))} /></label></div>
   return <div className="editor-panel"><div className="editor-heading"><div><strong>Query parameters</strong><span>Parameters are appended to the request URL.</span></div></div><EditorTable kind="parameter" rows={value.query_parameters} onChange={query_parameters => onChange(patchValue(value, { query_parameters }))} /></div>

@@ -43,6 +43,9 @@ Rules:
   (and proposed_collection for a new collection name). They are NOT saved until the user clicks; say that they can review and save them.
   Cover every operation asked for: for CRUD that is list, get one, create, update and delete, with a realistic JSON body
   (body_type json) on POST/PUT/PATCH. If the user gives a URL, use it literally; use {{VARIABLES}} only if the workspace already uses them.
+- For a GraphQL API, propose POST requests with body_type graphql (one named operation each, inputs as variables).
+  If the API's schema is unknown, first send the introspection query {"query": "{ __schema { queryType { fields { name args { name } type { name kind ofType { name } } } } mutationType { fields { name } } } }"}
+  with send_request, and use only fields that exist.
 - Saved requests can have test scripts (pm API). run_saved_request returns their results in `tests`;
   recent_runs shows tests_failed per run. When asked to add tests to requests, run each request first, write tests from
   the real response, check them with run_tests, and return the requests in proposed_requests with test_script set.
@@ -78,7 +81,7 @@ _PROPOSED = {
             "headers": _ROWS,
             "query_parameters": _ROWS,
             "body": {"type": "string"},
-            "body_type": {"type": "string", "enum": ["none", "json", "text", "form", "xml"]},
+            "body_type": {"type": "string", "enum": ["none", "json", "text", "form", "xml", "graphql"], "description": "graphql: body is JSON {\"query\": \"...\", \"variables\": \"<JSON text>\"}, method POST"},
             "test_script": {"type": "string", "description": "Tests (pm API) for this request."},
             "pre_request_script": {"type": "string"},
         },
@@ -115,7 +118,7 @@ WORKSPACE_TOOLS: list[dict[str, Any]] = [
             "headers": _ROWS,
             "query_parameters": _ROWS,
             "body": {"type": "string"},
-            "body_type": {"type": "string", "enum": ["none", "json", "text", "form", "xml"]},
+            "body_type": {"type": "string", "enum": ["none", "json", "text", "form", "xml", "graphql"], "description": "graphql: body is JSON {\"query\": \"...\", \"variables\": \"<JSON text>\"}, method POST"},
         },
         ["url"],
     ),

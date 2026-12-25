@@ -82,6 +82,15 @@ class AIWriteTestsRequest(BaseModel):
     existing_tests: str | None = Field(default=None, max_length=100_000)
 
 
+class AIGraphQLQueryRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    prompt: str = Field(min_length=1, max_length=2000)
+    schema_sdl: str = Field(min_length=1, max_length=200_000)
+    query: str | None = Field(default=None, max_length=20_000)
+    errors: list[str] | None = Field(default=None, max_length=20)
+
+
 class AIExplainResponseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

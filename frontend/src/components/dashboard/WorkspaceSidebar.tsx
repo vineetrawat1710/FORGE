@@ -20,6 +20,7 @@ type WorkspaceSidebarProps = {
   activeRequestId?: string
   onActiveNavChange: (value: string) => void
   onNewRequest: () => void
+  onNewGraphQL?: () => void
   onOpenRequest: (request: RequestItem) => void
   onOpenAI: () => void
   onRefresh?: () => void
@@ -67,6 +68,7 @@ export function WorkspaceSidebar({
   activeRequestId,
   onActiveNavChange,
   onNewRequest,
+  onNewGraphQL,
   onOpenRequest,
   onOpenAI,
   onRefresh,
@@ -153,6 +155,7 @@ export function WorkspaceSidebar({
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null)
   const [modalInputValue, setModalInputValue] = useState('')
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null)
+  const [newMenu, setNewMenu] = useState(false)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState('')
 
@@ -484,7 +487,7 @@ export function WorkspaceSidebar({
         aria-label={`${openExamples.has(item.id) ? 'Hide' : 'Show'} ${exampleCount} saved example${exampleCount === 1 ? '' : 's'} of ${item.name}`}
         onClick={() => toggleExamples(item.id)}><ChevronDown size={12} /></button>}
       <button type="button" className={`explorer-request ${activeRequestId === item.id ? 'active' : ''}`} onClick={() => onOpenRequest(item)} title={item.name} style={{ paddingLeft: `${26 + shift}px`, paddingRight: '24px' }}>
-        <b className={`method-${item.method.toLowerCase()}`}>{item.method}</b>
+        {item.body_type === 'graphql' ? <b className="method-gql" title="GraphQL">GQL</b> : <b className={`method-${item.method.toLowerCase()}`}>{item.method}</b>}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left' }}>{item.name}</span>
       </button>
       <div
@@ -598,7 +601,14 @@ export function WorkspaceSidebar({
       .explorer-folder-empty button:hover { text-decoration: underline; }
     `}</style>
 
-    <button className="new-request" onClick={onNewRequest}><Plus size={17}/> New request</button>
+    <div className="new-request-split">
+      <button className="new-request" onClick={onNewRequest}><Plus size={17}/> New request</button>
+      {onNewGraphQL && <button className="new-request new-request-more" onClick={() => setNewMenu(o => !o)} aria-haspopup="menu" aria-expanded={newMenu} aria-label="Other request types" title="Other request types"><ChevronDown size={15}/></button>}
+      {newMenu && <div className="new-request-menu" role="menu" style={{ ...menuStyle, left: 0, right: 0, top: "calc(100% + 4px)" }} onMouseLeave={() => setNewMenu(false)}>
+        <div className="ctx-menu-item" role="menuitem" tabIndex={0} onClick={() => { setNewMenu(false); onNewRequest() }}><b className="method-get">HTTP</b> HTTP request</div>
+        <div className="ctx-menu-item" role="menuitem" tabIndex={0} onClick={() => { setNewMenu(false); onNewGraphQL?.() }}><b className="method-gql">GQL</b> GraphQL request</div>
+      </div>}
+    </div>
     <nav>{nav.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeNav === label ? 'active' : ''}`} onClick={() => { onActiveNavChange(label) }}><Icon size={16}/>{label}</button>)}</nav>
     <section className={`collection-explorer ${collectionsOpen ? '' : 'collapsed'}`}>
       <button className={`explorer-heading ${activeNav === 'Collections' ? 'active' : ''}`} type="button" aria-expanded={collectionsOpen} onClick={() => { setCollectionsOpen(value => !value); onActiveNavChange('Collections') }} style={{ display: 'flex', alignItems: 'center', width: '100%', paddingRight: '12px' }}>

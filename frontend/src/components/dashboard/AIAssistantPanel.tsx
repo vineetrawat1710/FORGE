@@ -127,7 +127,7 @@ export function RequestAgentPanel({
             <div className="agent-context" title={url || undefined}>
               <span className="agent-context-label">Working on</span>
               <div className="agent-context-request">
-                <strong style={{ color: getMethodColor(method) }}>{method}</strong>
+                <strong style={{ color: getMethodColor(method), flex: 'none', whiteSpace: 'nowrap' }}>{method}</strong>
                 <span className={url ? '' : 'muted'}>{url || 'No URL yet'}</span>
               </div>
               <StatusBadge status={responseStatus} duration={responseDuration} />

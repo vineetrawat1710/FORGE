@@ -445,6 +445,12 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           setActiveNav('Collections')
           setActiveHistoryId(null)
         }}
+        onNewGraphQL={() => {
+          requestEditor.reset(null, null, 'graphql')
+          setActiveNav('Collections')
+          setActiveHistoryId(null)
+          setActiveTab('Body')
+        }}
         onOpenRequest={(req) => {
           requestEditor.openRequest(req)
           setActiveNav('Collections')
@@ -546,7 +552,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         onOpenCollectionSettings={(id, tab) => setCollectionSettings({ id, tab })}
         folders={workspace.folders}
         onOpenFolderSettings={setFolderSettingsId}
-        tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, method: t.draft.method, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
+        tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, method: t.draft.editor.body_type === 'graphql' ? 'GQL' : t.draft.method, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
         activeEditorTabId={requestEditor.activeTabId}
         onSelectTab={requestEditor.setActiveTabId}
         onCloseTab={async tabId => {

@@ -72,6 +72,12 @@ export const defaultDraft = (collectionId?: string | null, folderId?: string | n
   editor: defaultEditorValue(),
 })
 
+/** A new GraphQL request: POST with a GraphQL body (the editor fetches the schema once a URL is typed). */
+export const graphqlDraft = (collectionId?: string | null, folderId?: string | null): RequestDraft => {
+  const d = defaultDraft(collectionId, folderId)
+  return { ...d, name: 'Untitled GraphQL request', method: 'POST', editor: { ...d.editor, body_type: 'graphql', body: JSON.stringify({ query: '', variables: '' }) } }
+}
+
 export const draftFromRequest = (request: RequestItem): RequestDraft => ({
   name: request.name,
   method: request.method,

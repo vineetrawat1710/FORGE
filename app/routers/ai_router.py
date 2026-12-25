@@ -6,7 +6,7 @@ from typing import List
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIDiagnoseRequest, AIConversationCreate, AIConversationResponse
+from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIGraphQLQueryRequest, AIDiagnoseRequest, AIConversationCreate, AIConversationResponse
 from app.schemas.user import UserResponse
 from app.ai.agent.request_agent import RequestAgent
 from app.ai.agent.workspace_agent import WorkspaceAgent
@@ -213,6 +213,25 @@ async def write_tests(payload: AIWriteTestsRequest, current_user: UserResponse =
         return await write(provider, payload.method, payload.url, response, payload.existing_tests)
     except GroqError as exc:
         logger.warning("write-tests failed for user %s: %s", current_user.id, exc)
+        raise HTTPException(status_code=503, detail="The AI is busy right now. Try again in a minute.") from exc
+
+
+@router.post("/graphql-query")
+async def graphql_query(payload: AIGraphQLQueryRequest, current_user: UserResponse = Depends(get_current_user)):
+    """AI writes (or changes) a GraphQL operation from the API's schema; the page checks it against the schema."""
+    from app.ai.graphql_writer import write_query
+    from app.ai.providers.groq_provider import GroqError, GroqProvider
+    from app.core.config import get_settings
+
+    check_rate_limit(str(current_user.id))
+    try:
+        provider = GroqProvider(model=get_settings().ai_chat_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
+    try:
+        return await write_query(provider, payload.prompt, payload.schema_sdl, payload.query, payload.errors)
+    except GroqError as exc:
+        logger.warning("graphql-query failed for user %s: %s", current_user.id, exc)
         raise HTTPException(status_code=503, detail="The AI is busy right now. Try again in a minute.") from exc
 
 

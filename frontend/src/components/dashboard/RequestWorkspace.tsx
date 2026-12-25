@@ -8,8 +8,10 @@ import { ResponsePanel } from './ResponsePanel'
 import { EnvironmentPanel } from './EnvironmentPanel'
 import { HistoryPanel } from './HistoryPanel'
 import { CodeSnippetModal } from './CodeSnippetModal'
-import { api } from '../../api'
-import { draftFromRequest } from '../../utils/requestSerialization'
+import { api, executeWithHelper } from '../../api'
+import { helperReady } from '../../localHelper'
+import { INTROSPECTION_QUERY } from '../../graphql/introspection'
+import { draftFromRequest, executionPayloadFromDraft } from '../../utils/requestSerialization'
 import { flatFolders, inheritedAuthSource } from '../../utils/folders'
 
 type RequestWorkspaceProps = {
@@ -214,6 +216,12 @@ export function RequestWorkspace({
         <RequestEditor method={draft.method} activeTab={activeTab} value={draft.editor} onChange={editor => onDraftChange({ ...draft, editor })} loading={editorLoading} onAskAI={onAskAIPrompt && !aiBusy ? onAskAIPrompt : undefined}
           collection={collections.find(c => c.id === draft.collection_id) || null}
           inheritSource={authSource}
+          url={draft.url}
+          fetchSchema={draft.url.trim() ? async () => {
+            // the schema query goes out like this request (URL, headers, auth, local helper), but stays out of History
+            const payload = { ...executionPayloadFromDraft({ ...draft, method: 'POST', editor: { ...draft.editor, body_type: 'graphql', body: JSON.stringify({ query: INTROSPECTION_QUERY, variables: '' }), test_script: '' } }, null), purpose: 'schema' }
+            return await helperReady() ? executeWithHelper(payload) : api.requests.executeDraft(payload)
+          } : undefined}
           onEditCollection={authSource?.kind === 'folder' && onOpenFolderSettings ? () => onOpenFolderSettings(authSource.id)
             : draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
       </div>

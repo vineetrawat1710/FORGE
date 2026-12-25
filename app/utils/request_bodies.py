@@ -46,6 +46,15 @@ def parse_graphql(body: str | None) -> tuple[str, str]:
     return str(data.get("query") or ""), variables
 
 
+def graphql_operation(body: str | None) -> str:
+    """The operation to run when the query holds several (GraphQL's operationName), or ""."""
+    try:
+        data = json.loads(body or "")
+    except ValueError:
+        return ""
+    return str(data.get("operationName") or "").strip() if isinstance(data, dict) else ""
+
+
 def make_graphql(query: str, variables: str = "") -> str:
     return json.dumps({"query": query, "variables": variables})
 
@@ -96,6 +105,8 @@ def encode(body_type: str, body: str | None, resolve: Callable[[str], str]) -> t
         query, variables_text = parse_graphql(body)
         query = resolve(query)
         payload: dict[str, Any] = {"query": query}
+        if graphql_operation(body):
+            payload["operationName"] = graphql_operation(body)
         variables_text = resolve(variables_text).strip()
         if variables_text:
             try:
@@ -186,6 +197,8 @@ def curl_args(body_type: str, body: str) -> list[str]:
     if body_type == "graphql":
         query, variables = parse_graphql(body)
         payload: dict[str, Any] = {"query": query}
+        if graphql_operation(body):
+            payload["operationName"] = graphql_operation(body)
         if variables.strip():
             try:
                 payload["variables"] = json.loads(variables)

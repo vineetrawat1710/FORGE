@@ -237,6 +237,31 @@ def check_tests(resp: dict[str, Any]) -> Finding | None:
     return None
 
 
+def graphql_errors(body: str | None) -> list[dict[str, Any]]:
+    """GraphQL reports failures in the body's `errors` list, usually with status 200."""
+    import json as _json
+    try:
+        data = _json.loads(body or "")
+    except ValueError:
+        return []
+    errors = data.get("errors") if isinstance(data, dict) else None
+    return [e for e in errors if isinstance(e, dict)] if isinstance(errors, list) else []
+
+
+def check_graphql(req: dict[str, Any], resp: dict[str, Any]) -> Finding | None:
+    errors = graphql_errors(resp.get("body"))
+    if not errors or (resp.get("status_code") or 0) >= 400:
+        return None
+    ev = []
+    for e in errors[:4]:
+        path = ".".join(str(p) for p in e.get("path") or [])
+        ev.append(f"GraphQL error{' at ' + path if path else ''}: {_short(str(e.get('message') or ''), 160)}")
+    return Finding("request" if any("validat" in str((e.get("extensions") or {}).get("code", "")).lower() or "Cannot query field" in str(e.get("message"))
+                                    for e in errors) else "server",
+                   f"The server answered {resp.get('status_code')}, but the GraphQL response has {len(errors)} error{'s' if len(errors) != 1 else ''}.",
+                   ev, decisive=False)
+
+
 # ---------------------------------------------------------------- what last worked
 
 def last_success_diff(req: dict[str, Any], snapshot: dict[str, Any] | None, when: datetime | None) -> list[str]:
@@ -451,7 +476,7 @@ def parse_ai(content: str) -> dict[str, Any] | None:
 def run_checks(req: dict[str, Any], resp: dict[str, Any], variables: dict[str, dict] | None, env_name: str | None) -> list[Finding]:
     found = []
     for check in (lambda: check_variables(req, variables, env_name), lambda: check_network(req, resp),
-                  lambda: check_status(req, resp), lambda: check_tests(resp)):
+                  lambda: check_status(req, resp), lambda: check_graphql(req, resp), lambda: check_tests(resp)):
         f = check()
         if f:
             found.append(f)

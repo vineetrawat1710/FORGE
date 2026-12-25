@@ -5,7 +5,7 @@ import { api, executeWithHelper } from '../api'
 import { helperReady } from '../localHelper'
 import { getPrefs } from '../prefs'
 import type { ExecutionResult, RequestDraft, RequestItem } from '../types/api'
-import { defaultDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
+import { defaultDraft, graphqlDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
 
 export type EditorTab = {
   tabId: string
@@ -17,6 +17,15 @@ export type EditorTab = {
 
 /** "/users/42" style name for a request saved by sending it (the tab already shows the method). */
 function nameFromUrl(draft: RequestDraft): string {
+  if (draft.editor.body_type === 'graphql') {
+    // a GraphQL request is named after its operation (query GetUser → "GetUser"), or its first field
+    let query = ''
+    try { query = String(JSON.parse(draft.editor.body || '{}').query || '') } catch { query = draft.editor.body || '' }
+    const op = /\b(?:query|mutation|subscription)\s+([_A-Za-z][_0-9A-Za-z]*)/.exec(query)?.[1]
+    const field = /\{\s*([_A-Za-z][_0-9A-Za-z]*)/.exec(query)?.[1]
+    if (op && !/^My(Query|Mutation)$/.test(op)) return op
+    if (field) return field
+  }
   const raw = draft.url.trim().replace(/^[a-z]+:\/\//i, '')
   const slash = raw.indexOf('/')
   const path = slash >= 0 ? raw.slice(slash).split('?')[0] : ''
@@ -69,8 +78,8 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     }
   }, [tabs, setGlobalError])
 
-  const reset = useCallback((collectionId?: string | null, folderId?: string | null) => {
-    const nextDraft = defaultDraft(collectionId, folderId)
+  const reset = useCallback((collectionId?: string | null, folderId?: string | null, kind: 'http' | 'graphql' = 'http') => {
+    const nextDraft = kind === 'graphql' ? graphqlDraft(collectionId, folderId) : defaultDraft(collectionId, folderId)
     const newTab: EditorTab = {
       tabId: crypto.randomUUID(),
       active: null,
@@ -187,7 +196,7 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     try {
       if (getPrefs().autoSaveOnSend && canEditWorkspace() && (!active || fingerprint(draft) !== activeTab.savedFingerprint)) {
         try {
-          if (!active && (!draft.name.trim() || draft.name.trim() === 'Untitled request')) draft = { ...draft, name: nameFromUrl(draft) }
+          if (!active && (!draft.name.trim() || /^Untitled (GraphQL )?request$/.test(draft.name.trim()))) draft = { ...draft, name: nameFromUrl(draft) }
           const saved = active
             ? await api.requests.update(active.id, savePayloadFromDraft(draft, active))
             : await api.requests.create(savePayloadFromDraft(draft, null))

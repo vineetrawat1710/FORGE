@@ -4,7 +4,7 @@ from urllib.parse import urlparse
 from app.utils.urls import with_default_scheme
 from uuid import UUID
 
-from typing import Any
+from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.request import AuthorizationType, BodyType, HttpMethod
@@ -256,6 +256,9 @@ class RequestDraft(BaseModel):
     verify_ssl: bool = True
     pre_request_script: str | None = Field(default=None, max_length=100_000)
     test_script: str | None = Field(default=None, max_length=100_000)
+    # "schema": the editor fetching a GraphQL schema. Sent like the request (auth, headers, helper), but kept out
+    # of History and not run through the tests
+    purpose: Literal["send", "schema"] = "send"
 
     @field_validator("url", mode="before")
     @classmethod

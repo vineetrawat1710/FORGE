@@ -60,6 +60,20 @@ const ConsoleRow = ({ log, expanded, toggle }: { log: ConsoleLog, expanded: bool
   )
 }
 
+/** GraphQL errors in a response body: `{"errors": [{message, path, locations}]}` (data may sit next to them). */
+function graphqlErrors(body: string | null | undefined, isGraphQL: boolean): Array<{ message: string; path?: string; where?: string }> {
+  if (!body || !body.includes('"errors"')) return []
+  try {
+    const d = JSON.parse(body)
+    if (!d || typeof d !== 'object' || !Array.isArray(d.errors) || (!isGraphQL && !('data' in d))) return []
+    return d.errors.filter((e: unknown) => e && typeof e === 'object').map((e: { message?: unknown; path?: unknown[]; locations?: Array<{ line?: number; column?: number }> }) => ({
+      message: String(e.message ?? 'Unknown error'),
+      path: Array.isArray(e.path) && e.path.length ? e.path.join('.') : undefined,
+      where: e.locations?.[0]?.line ? `${e.locations[0].line}:${e.locations[0].column ?? 1}` : undefined,
+    }))
+  } catch { return [] }
+}
+
 export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveExample, onRetry, onWriteTests, onAddTests, draft, onDiagnose, onApplyFixes }: ResponsePanelProps) {
   const [activeTab, setActiveTab] = useState<ResponseTab>('Pretty')
   const [writing, setWriting] = useState(false)
@@ -73,7 +87,9 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
   const [diagnosing, setDiagnosing] = useState(false)
   const [diagError, setDiagError] = useState('')
   const [applied, setApplied] = useState(false)
-  const failed = Boolean(sent && !sent.helper_needed && (sent.status_code == null || sent.status_code >= 400 || sent.script_error || (sent.test_results || []).some(t => !t.passed)))
+  // GraphQL reports failures in the body's `errors` list, usually with a 200
+  const gqlErrors = useMemo(() => graphqlErrors(sent?.body, draft?.editor.body_type === 'graphql'), [sent?.body, draft?.editor.body_type])
+  const failed = Boolean(sent && !sent.helper_needed && (sent.status_code == null || sent.status_code >= 400 || sent.script_error || gqlErrors.length || (sent.test_results || []).some(t => !t.passed)))
   const diagnose = async () => {
     if (!onDiagnose || diagnosing) return
     setDiagnosing(true); setDiagError(''); setDiagnosis(null); setApplied(false)
@@ -105,7 +121,7 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
   const statusText = sent?.reason_phrase || sent?.status_text || ''
   const duration = sent ? `${Math.round(sent.duration_ms || 0)} ms` : ''
   const bytes = sent ? `${size} B` : ''
-  const statusClass = typeof statusCode === 'number' && statusCode >= 200 && statusCode < 300 ? 'success' : 'error'
+  const statusClass = typeof statusCode === 'number' && statusCode >= 200 && statusCode < 300 ? (gqlErrors.length ? 'warn' : 'success') : 'error'
 
   const prettyBody = useMemo(() => {
     const body = sent?.body || sent?.error || 'Empty response'
@@ -252,7 +268,7 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
         <span className="response-meta">
           {sent ? <span className={`response-status ${statusClass}`}>
             <strong>Status</strong>
-            <span>{statusCode}{statusText ? ` ${statusText}` : ''}</span>
+            <span>{statusCode}{statusText ? ` ${statusText}` : ''}{gqlErrors.length ? ` · ${gqlErrors.length} GraphQL error${gqlErrors.length === 1 ? '' : 's'}` : ''}</span>
           </span> : loading ? <span className="response-status"><span>Sending…</span></span> : null}
           {sent ? <span className="response-metric"><strong>Time</strong><span>{duration}</span></span> : null}
           {sent ? <span className="response-metric"><strong>Size</strong><span>{bytes}</span></span> : null}
@@ -269,6 +285,13 @@ export function ResponsePanel({ sent, loading, onClear, onClearConsole, onSaveEx
     {diagnosis && draft && <DiagnosisCard diagnosis={diagnosis} draft={draft} applied={applied}
       onApply={send => { onApplyFixes?.(diagnosis.fixes, send); setApplied(true) }} onDismiss={() => setDiagnosis(null)} />}
     {diagError && <p className="diagnosis-error" role="alert">{diagError}</p>}
+    {gqlErrors.length > 0 && (activeTab === 'Pretty' || activeTab === 'Raw') && <div className="gql-errors" role="alert">
+      <strong>{gqlErrors.length === 1 ? 'The query failed' : `${gqlErrors.length} GraphQL errors`}{sent?.status_code && sent.status_code < 400 ? `, although the status is ${sent.status_code}` : ''}</strong>
+      <ul>{gqlErrors.slice(0, 6).map((e, i) => <li key={i}>
+        <span>{e.message}</span>
+        {(e.path || e.where) && <small>{e.path ? `at ${e.path}` : ''}{e.path && e.where ? ' · ' : ''}{e.where ? `query line ${e.where}` : ''}</small>}
+      </li>)}{gqlErrors.length > 6 && <li><small>and {gqlErrors.length - 6} more in the body below</small></li>}</ul>
+    </div>}
     <div className="response-view-label">{activeTab} view</div>
     <div className="response-viewer" style={activeTab === 'Console' ? { padding: '16px 24px', overflow: 'hidden', display: 'flex', flexDirection: 'column' } : undefined}>
       {sent?.helper_needed && onRetry && activeTab !== 'Console' ? <HelperNeeded url={sent.helper_url} onReady={onRetry} /> : sent ? renderContent() : (

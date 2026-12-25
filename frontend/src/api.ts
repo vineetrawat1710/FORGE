@@ -323,6 +323,7 @@ export const api = {
     chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), 
     generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), 
     diagnose: (payload: { request: unknown; response: unknown }) => request<import('./components/dashboard/Diagnosis').Diagnosis>('/api/v1/ai/diagnose', { method: 'POST', ...body(payload) }),
+    graphqlQuery: (value: { prompt: string; schema_sdl: string; query?: string | null; errors?: string[] }) => request<{ query: string; variables: string; explanation: string }>('/api/v1/ai/graphql-query', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     writeTests: (value: unknown) => request<WriteTestsResult>('/api/v1/ai/write-tests', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     explainResponse: (value: unknown) => request('/api/v1/ai/explain-response', { method: 'POST', ...body(value) }), 
     generateCode: (value: unknown) => request('/api/v1/ai/generate-code', { method: 'POST', ...body(value) }), 

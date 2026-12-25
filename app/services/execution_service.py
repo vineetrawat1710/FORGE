@@ -614,6 +614,8 @@ class ExecutionService:
         execution_status: str,
         error: str | None,
     ) -> None:
+        if getattr(request, "_purpose", "send") == "schema":
+            return  # schema fetches stay out of History
         from app.services import workspace_access as access
         history = RequestExecutionHistory(
             user_id=user.id,
@@ -710,6 +712,7 @@ class ExecutionService:
         auth = draft.authorization
         request.authorization = RequestAuthorization(**auth_values(auth))
         request._use_cookie_jar = draft.cookie_jar  # type: ignore[attr-defined]  (not a column: this send only)
+        request._purpose = draft.purpose  # type: ignore[attr-defined]
         return request
 
     async def execute_draft(self, user: User, draft: RequestDraft) -> ExecutionResponse:
@@ -730,6 +733,8 @@ class ExecutionService:
         parent_auth, parent_label, auth_holder = inherited_auth(chain, collection)
         pre_script = chained_script(chain, request.pre_request_script, "prerequest", collection)
         test_script = chained_script(chain, request.test_script, "test", collection)
+        if getattr(request, "_purpose", "send") == "schema":
+            test_script = None  # a schema fetch is not the request: its tests would only fail on it
         owner = self.db.get(User, user.id)  # globals live on the account row
         variables = _layer_under(owner.global_variables if owner is not None else None, _with_collection_variables(collection, variables))
         if run is not None:
