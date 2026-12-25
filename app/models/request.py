@@ -130,6 +130,8 @@ class RequestExecutionHistory(Base):
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4, index=True)
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=False)
+    # the workspace it was sent in: History lists only the open workspace's sends
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workspaces.id", ondelete="CASCADE"), index=True, nullable=True)
     request_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("requests.id", ondelete="SET NULL"), index=True, nullable=True)
     request_snapshot: Mapped[str] = mapped_column(Text, nullable=False)
     response_snapshot: Mapped[str | None] = mapped_column(Text, nullable=True)

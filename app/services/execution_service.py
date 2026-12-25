@@ -614,8 +614,10 @@ class ExecutionService:
         execution_status: str,
         error: str | None,
     ) -> None:
+        from app.services import workspace_access as access
         history = RequestExecutionHistory(
             user_id=user.id,
+            workspace_id=request.workspace_id or access.current_workspace_id(self.db, user),
             request_id=request.id,
             request_snapshot=self._snapshot_request(request, active_env_id),
             response_snapshot=json.dumps(response_snapshot) if response_snapshot is not None else None,
@@ -1047,8 +1049,10 @@ class ExecutionService:
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[dict[str, Any]], int]:
+        from app.services import workspace_access as access
         db_items, total = self.repository.list_global_history(
             user.id,
+            workspace_id=access.current_workspace_id(self.db, user),
             search=search,
             methods=methods,
             status_classes=status_classes,
@@ -1100,7 +1104,9 @@ class ExecutionService:
         self.repository.delete_history_item(item)
 
     def clear_history(self, user: User, failed_only: bool = False) -> int:
-        return self.repository.delete_history_for_user(user.id, failed_only=failed_only)
+        from app.services import workspace_access as access
+        return self.repository.delete_history_for_user(user.id, failed_only=failed_only,
+                                                       workspace_id=access.current_workspace_id(self.db, user))
 
     def get_global_history_item(self, user: User, history_id: UUID) -> dict[str, Any]:
         item = self.repository.get_history_item(history_id)

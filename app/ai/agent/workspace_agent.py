@@ -208,7 +208,9 @@ class WorkspaceAgent(RequestAgent):
         return {c.id: c.name for c in self.collections.list_by_user(user)}
 
     def _runs(self, user: User, limit: int = 50) -> list[dict[str, Any]]:
-        items, _ = self.execution_service.repository.list_global_history(user.id, limit=limit, offset=0)
+        from app.services import workspace_access as access
+        items, _ = self.execution_service.repository.list_global_history(
+            user.id, workspace_id=access.current_workspace_id(self.db, user), limit=limit, offset=0)
         names = {r.id: r.name for r in self._requests(user)}
         runs = []
         for item in items:

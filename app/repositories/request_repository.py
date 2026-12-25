@@ -33,9 +33,11 @@ class RequestRepository:
         self.db.delete(item)
         self.db.commit()
 
-    def delete_history_for_user(self, user_id: UUID, failed_only: bool = False) -> int:
+    def delete_history_for_user(self, user_id: UUID, failed_only: bool = False, workspace_id: UUID | None = None) -> int:
         from sqlalchemy import delete, or_
         stmt = delete(RequestExecutionHistory).where(RequestExecutionHistory.user_id == user_id)
+        if workspace_id is not None:
+            stmt = stmt.where(RequestExecutionHistory.workspace_id == workspace_id)
         if failed_only:
             stmt = stmt.where(or_(
                 RequestExecutionHistory.status_code.is_(None),
@@ -130,6 +132,7 @@ class RequestRepository:
     def list_global_history(
         self,
         user_id: UUID,
+        workspace_id: UUID | None = None,
         search: str | None = None,
         methods: list[str] | None = None,
         status_classes: list[str] | None = None,
@@ -144,7 +147,10 @@ class RequestRepository:
     ) -> tuple[list[RequestExecutionHistory], int]:
         stmt = select(RequestExecutionHistory).where(RequestExecutionHistory.user_id == user_id)
         count_stmt = select(func.count()).select_from(RequestExecutionHistory).where(RequestExecutionHistory.user_id == user_id)
-        
+        if workspace_id is not None:
+            stmt = stmt.where(RequestExecutionHistory.workspace_id == workspace_id)
+            count_stmt = count_stmt.where(RequestExecutionHistory.workspace_id == workspace_id)
+
         # If filtering by collection_id or environment_id, we need to join with Request
         # Note: If the request was deleted, it won't match these filters, which is expected.
         if collection_id or environment_id:
