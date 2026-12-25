@@ -91,6 +91,8 @@ export function ConnectedAuth({ mode, onBack, onSwitch, onSuccess, initialError 
     localStorage.setItem('api_studio_access_token', tokens.access_token)
     localStorage.setItem('api_studio_refresh_token', tokens.refresh_token)
     onSuccess?.()
+    // only the home page opens the workspace for someone signed in: signing in from /security, /ai, /features… goes there
+    if (window.location.pathname !== '/') history.replaceState(null, '', '/' + window.location.search)
     window.location.reload()
   }
 
