@@ -5,6 +5,7 @@ import DashboardConnected from './DashboardConnected'
 import { currentWorkspaceId } from './api'
 import { hasPendingInvite, rememberInviteFromUrl } from './workspaces'
 import { CALLBACK_PATH, runCallbackPage } from './oauthSignIn'
+import { PublicDocs } from './components/dashboard/PublicDocs'
 import '../styles.css'
 import './landing.css'
 import './refinements.css'
@@ -119,7 +120,9 @@ function App({ error = '' }: { error?: string }) {
   return <><div className="develop-bar"><button className="brand" onClick={home}><span className="brand-mark">F</span><span>Forge</span><span className="brand-ai">AI</span></button><span className="develop-label">Develop</span><button className="quiet-button" onClick={home}>← Back to overview</button></div><Workspace /></>
 }
 rememberInviteFromUrl()
-if (window.location.pathname === CALLBACK_PATH) runCallbackPage(document.getElementById('root')!)  // OAuth sign-in popup: no app
+const publicDocs = window.location.pathname.match(/^\/documentation\/([A-Za-z0-9_-]{6,32})\/?$/)
+if (publicDocs) createRoot(document.getElementById('root')!).render(<PublicDocs publicId={publicDocs[1]} />)  // published docs: no sign-in
+else if (window.location.pathname === CALLBACK_PATH) runCallbackPage(document.getElementById('root')!)  // OAuth sign-in popup: no app
 else if (loginTicket) {
   api.auth.exchange(loginTicket)
     .then(tokens => { localStorage.setItem('api_studio_access_token', tokens.access_token); localStorage.setItem('api_studio_refresh_token', tokens.refresh_token) })

@@ -1,4 +1,4 @@
-import { Bot, Folder, FolderOpen, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server, ListChecks, Activity } from 'lucide-react'
+import { Bot, Folder, FolderOpen, History, Layers, Plus, Settings, ChevronDown, MoreVertical, Play, Server, ListChecks, Activity, BookOpen } from 'lucide-react'
 import { CollectionActions, IMPORT_COLLECTION_EVENT, NEW_COLLECTION_EVENT } from './EmptyBits'
 import { useState, useEffect, useMemo } from 'react'
 import { openExample } from './ExampleModal'
@@ -28,6 +28,7 @@ type WorkspaceSidebarProps = {
   onRunCollection?: (collectionId: string) => void
   onMockCollection?: (collectionId: string) => void
   onMonitorCollection?: (collectionId: string) => void
+  onDocsCollection?: (collectionId: string) => void
   /** Move or copy the collection to another workspace (Postman's "Move" / "Copy to workspace") */
   onMoveCollection?: (collectionId: string, name: string, mode: 'move' | 'copy') => void
   onOpenCollectionSettings?: (collectionId: string) => void
@@ -49,6 +50,7 @@ const nav = [
   { label: 'Runner', icon: Play },
   { label: 'API Check', icon: ListChecks },
   { label: 'Monitors', icon: Activity },
+  { label: 'Docs', icon: BookOpen },
   { label: 'Mocks', icon: Server },
   { label: 'AI Assistant', icon: Bot },
 ]
@@ -70,6 +72,7 @@ export function WorkspaceSidebar({
   onRunCollection,
   onMockCollection,
   onMonitorCollection,
+  onDocsCollection,
   onMoveCollection,
   onOpenCollectionSettings,
   onOpenFolderSettings,
@@ -633,6 +636,7 @@ export function WorkspaceSidebar({
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => openNewFolder(collection.id, null)}>Add folder</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onRunCollection?.(collection.id); setMenuOpenId(null) }}>Run collection</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMockCollection?.(collection.id); setMenuOpenId(null) }}>Mock collection</div>
+                  {onDocsCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onDocsCollection(collection.id); setMenuOpenId(null) }}>View documentation</div>}
                   {onMonitorCollection && <div className="ctx-menu-item" tabIndex={0} onClick={() => { onMonitorCollection(collection.id); setMenuOpenId(null) }}>Monitor collection</div>}
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => { onOpenCollectionSettings?.(collection.id); setMenuOpenId(null) }}>Variables, auth &amp; scripts</div>
                   <div className="ctx-menu-item" tabIndex={0} onClick={() => openEditModal(collection.id, collection.name)}>Rename</div>

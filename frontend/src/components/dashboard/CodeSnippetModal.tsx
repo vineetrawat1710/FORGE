@@ -3,7 +3,7 @@ import { Check, Copy, X } from 'lucide-react'
 import type { RequestDraft } from '../../types/api'
 import { parseBinary, parseMultipart } from './BodyFiles'
 
-type Lang = 'curl' | 'fetch' | 'python' | 'httpie'
+export type Lang = 'curl' | 'fetch' | 'python' | 'httpie'
 const LANGS: { key: Lang; label: string }[] = [
   { key: 'curl', label: 'cURL' },
   { key: 'fetch', label: 'JavaScript – fetch' },
@@ -12,7 +12,7 @@ const LANGS: { key: Lang; label: string }[] = [
 ]
 
 type Special = { kind: 'digest'; user: string; pass: string } | { kind: 'aws'; key: string; secret: string; region: string; service: string }
-type Built = { method: string; url: string; headers: [string, string][]; body: string | null; form: [string, string, boolean?][] | null; special?: Special; file?: string | null }
+export type Built = { method: string; url: string; headers: [string, string][]; body: string | null; form: [string, string, boolean?][] | null; special?: Special; file?: string | null }
 
 /** What would be sent, minus scripts. {{variables}} are left as they are, so copying a snippet
  *  never copies a secret value out of an environment. */
@@ -72,7 +72,7 @@ const sq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 const js = (s: string) => JSON.stringify(s)
 const py = (s: string) => JSON.stringify(s)
 
-function render(lang: Lang, b: Built): string {
+export function render(lang: Lang, b: Built): string {
   if (lang === 'curl') {
     const lines = [`curl -X ${b.method} ${sq(b.url)}`]
     if (b.special?.kind === 'digest') lines.push(`  --digest -u ${sq(`${b.special.user}:${b.special.pass}`)}`)

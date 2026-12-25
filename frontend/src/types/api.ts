@@ -309,3 +309,20 @@ export type MonitorItem = {
   last_status: 'pass' | 'fail' | 'error' | null; last_error: string | null; recent: MonitorRunDot[]
 }
 export type NotificationItem = { id: string; kind: string; title: string; body: string | null; link: string | null; workspace_id: string | null; workspace_name: string | null; read: boolean; created_at: string }
+
+// ---------------------------------------------------------------- collection documentation
+export type DocsAuth = { type: string; name?: string | null; in?: string | null } | null
+export type DocsRequest = {
+  id: string; folder_id: string | null; name: string; method: string; url: string; description: string | null
+  headers: { key: string; value: string; description: string | null }[]
+  query: { key: string; value: string; description: string | null; enabled: boolean }[]
+  body: string | null; body_type: string; auth: DocsAuth
+  examples: { name: string; status_code: number | null; reason: string | null; body: string | null }[]
+}
+export type CollectionDocs = {
+  collection: { id: string; name: string; description: string | null; overview: string | null; auth: DocsAuth; variables: { key: string; value: string }[]; updated_at: string | null; public_id: string | null }
+  folders: { id: string; parent_id: string | null; name: string; description: string | null }[]
+  requests: DocsRequest[]
+  can_edit: boolean
+}
+export type DocsDraft = { overview: string | null; descriptions: { id: string; name: string; description: string }[]; message?: string }

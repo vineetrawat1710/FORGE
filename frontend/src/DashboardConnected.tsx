@@ -13,6 +13,7 @@ import { RunnerPanel } from './components/dashboard/RunnerPanel'
 import { MocksPanel } from './components/dashboard/MocksPanel'
 import { ApiCheckPanel } from './components/dashboard/ApiCheckPanel'
 import { MonitorsPanel } from './components/dashboard/MonitorsPanel'
+import { DocsPanel } from './components/dashboard/DocsPanel'
 import { ForgeAIPanel } from './components/dashboard/ForgeAIPanel'
 import { ConfirmHost, confirmDialog } from './components/dashboard/ConfirmDialog'
 import { TopNavigation } from './components/dashboard/TopNavigation'
@@ -51,6 +52,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
   const [runnerKey, setRunnerKey] = useState(0)
   const [monitorCollectionId, setMonitorCollectionId] = useState<string | null>(null)
   const [monitorKey, setMonitorKey] = useState(0)
+  const [docsCollectionId, setDocsCollectionId] = useState<string | null>(null)
+  const [docsKey, setDocsKey] = useState(0)
   const [aiLoading, setAiLoading] = useState(false)
   const workspace = useWorkspaceData()
   const team = useWorkspaceState(onSwitchWorkspace)
@@ -439,6 +442,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         onRequestsChanged={requestEditor.syncRequests}
         onMoveCollection={(id, name, mode) => setMoveDialog({ kind: 'collection', item: { id, name }, mode })}
         onMockCollection={id => { setMockCollectionId(id); setActiveNav('Mocks'); setActiveHistoryId(null) }}
+        onDocsCollection={id => { setDocsCollectionId(id); setDocsKey(k => k + 1); setActiveNav('Docs'); setActiveHistoryId(null) }}
         onMonitorCollection={id => { setMonitorCollectionId(id); setMonitorKey(k => k + 1); setActiveNav('Monitors'); setActiveHistoryId(null) }}
       />
       {activeNav === 'AI Assistant' ? (
@@ -482,6 +486,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           initialCollectionId={monitorCollectionId}
           onOpenRequest={req => { requestEditor.openRequest(req); setActiveNav('Collections'); setActiveHistoryId(null) }}
         />
+      ) : activeNav === 'Docs' ? (
+        <DocsPanel key={docsKey} collections={workspace.collections} initialCollectionId={docsCollectionId} />
       ) : activeNav === 'Mocks' ? (
         <MocksPanel
           collections={workspace.collections}

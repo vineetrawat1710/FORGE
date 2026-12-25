@@ -54,6 +54,7 @@ from app.routers.folder_router import router as folder_router
 from app.routers.workspace_router import router as workspace_router
 from app.routers.run_router import router as run_router
 from app.routers.check_router import router as check_router
+from app.routers.docs_router import router as docs_router, public_router as docs_public_router
 from app.routers.monitor_router import internal_router as monitor_internal_router, notifications_router, router as monitor_router
 from app.routers.collection_router import router as collection_router
 from app.routers.ai_router import router as ai_router
@@ -350,6 +351,8 @@ app.include_router(folder_router)
 app.include_router(workspace_router)
 app.include_router(run_router)
 app.include_router(check_router)
+app.include_router(docs_router)
+app.include_router(docs_public_router)
 app.include_router(monitor_router)
 app.include_router(notifications_router)
 app.include_router(monitor_internal_router)

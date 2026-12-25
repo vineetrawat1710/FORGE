@@ -50,7 +50,9 @@ async def send_email(to: str, subject: str, html_body: str, text_body: str, *, c
 
 
 def _layout(title: str, lines: list[str], button: tuple[str, str] | None, foot: str) -> str:
-    """A plain email in Forge's colours: works in every mail app (tables, inline styles)."""
+    """A plain email in Forge's colours: works in every mail app (tables, inline styles). The mark is a PNG the
+    site serves (mail apps don't show SVG or CSS shapes)."""
+    logo = get_settings().public_url.rstrip("/") + "/forge-mark.png"
     paras = "".join(f'<p style="margin:0 0 12px;font-size:14px;line-height:1.55;color:#303733">{line}</p>' for line in lines)
     cta = (f'<p style="margin:20px 0 8px"><a href="{html.escape(button[1])}" style="display:inline-block;padding:10px 18px;border-radius:6px;'
            f'background:#477255;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none">{html.escape(button[0])}</a></p>'
@@ -59,7 +61,11 @@ def _layout(title: str, lines: list[str], button: tuple[str, str] | None, foot: 
         '<!doctype html><html><body style="margin:0;padding:24px;background:#f7f8f6;font-family:-apple-system,Segoe UI,Roboto,Arial,sans-serif">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0"><tr><td align="center">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:520px;background:#ffffff;border:1px solid #d9ded9;border-radius:8px">'
-        '<tr><td style="padding:18px 24px;border-bottom:1px solid #d9ded9;font-size:15px;font-weight:700;letter-spacing:.06em;color:#17201b">FORGE</td></tr>'
+        '<tr><td style="padding:16px 24px;border-bottom:1px solid #d9ded9">'
+        '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
+        f'<td style="vertical-align:middle;padding-right:10px"><img src="{html.escape(logo)}" width="28" height="28" alt="Forge" style="display:block;border:0"></td>'
+        '<td style="vertical-align:middle;font-size:15px;font-weight:700;letter-spacing:.08em;color:#17201b">FORGE</td>'
+        '</tr></table></td></tr>'
         f'<tr><td style="padding:22px 24px"><h1 style="margin:0 0 14px;font-size:18px;color:#17201b">{html.escape(title)}</h1>{paras}{cta}</td></tr>'
         f'<tr><td style="padding:14px 24px;border-top:1px solid #d9ded9;font-size:12px;color:#69716d">{foot}</td></tr>'
         '</table></td></tr></table></body></html>'

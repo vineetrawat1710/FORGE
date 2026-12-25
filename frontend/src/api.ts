@@ -1,4 +1,4 @@
-import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse, FolderItem, WorkspaceSummary, WorkspaceDetail, WorkspaceRole, WorkspaceMember, WorkspaceInvite, WorkspaceActivity, MyInvite, InvitePreview, SavedRun, SavedRunDetail, RunReport, ApiCheck, ApiCheckSummary, ApiCheckFix, MonitorItem, NotificationItem } from './types/api'
+import type { AgentResult, ExecutionResult, CollectionVariable, StoredCookie, ExampleSummary, RequestExample, ExampleInput, MockSummary, MockDetail, WriteTestsResult, OpenAPIPreviewResponse, FolderItem, WorkspaceSummary, WorkspaceDetail, WorkspaceRole, WorkspaceMember, WorkspaceInvite, WorkspaceActivity, MyInvite, InvitePreview, SavedRun, SavedRunDetail, RunReport, ApiCheck, ApiCheckSummary, ApiCheckFix, MonitorItem, NotificationItem, CollectionDocs, DocsDraft } from './types/api'
 import { helperReady, helperSend, type RelayJob } from './localHelper'
 const API_BASE = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -297,6 +297,15 @@ export const api = {
       request<MonitorItem>(`/api/v1/monitors/${id}`, { method: 'PATCH', ...body(value) }),
     remove: (id: string) => request<void>(`/api/v1/monitors/${id}`, { method: 'DELETE' }),
     runNow: (id: string) => request<{ monitor: MonitorItem; run_id: string | null }>(`/api/v1/monitors/${id}/run`, { method: 'POST', timeoutMs: 190000 }),
+  },
+  docs: {
+    get: (collectionId: string) => request<CollectionDocs>(`/api/v1/collections/${collectionId}/docs`),
+    save: (collectionId: string, value: { overview?: string | null; descriptions?: Record<string, string> }) =>
+      request<{ saved: number }>(`/api/v1/collections/${collectionId}/docs`, { method: 'PUT', ...body(value) }),
+    draft: (collectionId: string) => request<DocsDraft>(`/api/v1/collections/${collectionId}/docs/draft`, { method: 'POST', timeoutMs: 180000 }),
+    publish: (collectionId: string) => request<{ public_id: string }>(`/api/v1/collections/${collectionId}/docs/publish`, { method: 'POST' }),
+    unpublish: (collectionId: string) => request<void>(`/api/v1/collections/${collectionId}/docs/publish`, { method: 'DELETE' }),
+    public: (publicId: string) => request<CollectionDocs>(`/api/v1/public/docs/${encodeURIComponent(publicId)}`, { skipAuth: true, noRetry: true }),
   },
   notifications: {
     list: () => request<{ unread: number; items: NotificationItem[] }>('/api/v1/notifications'),

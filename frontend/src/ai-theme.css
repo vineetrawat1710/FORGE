@@ -1187,3 +1187,116 @@
 .workspace-app .ws-made .ws-note{margin-top:0}
 .workspace-app .ws-dialog>header,.workspace-app .ws-dialog-body,.workspace-app .ws-dialog-footer{align-self:stretch;width:100%;box-sizing:border-box}
 .workspace-app .ws-dialog-footer>div{margin-left:auto}
+
+/* Documentation (in the app and the public page) */
+.workspace-app .docs-panel{display:flex;flex-direction:column}
+.workspace-app .docs-head{display:flex;align-items:flex-start;gap:20px}
+.workspace-app .docs-head>div:first-child{flex:1;min-width:0}
+.workspace-app .docs-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+.workspace-app .docs-actions select{height:32px;max-width:220px;padding:0 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:13px}
+.workspace-app .docs-actions .outline-button,.workspace-app .docs-actions .primary-button{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:6px;font-size:12.5px;white-space:nowrap}
+.workspace-app .docs-actions .outline-button:disabled{opacity:.55}
+.workspace-app .docs-public-bar{display:flex;align-items:center;gap:10px;padding:8px 28px;border-bottom:1px solid var(--border);background:color-mix(in srgb,var(--accent-solid) 7%,var(--bg));font-size:12.5px;color:var(--text-muted)}
+.workspace-app .docs-public-bar svg{flex:none;color:var(--accent)}
+.workspace-app .docs-public-bar code{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:12px ui-monospace,monospace;color:var(--text)}
+.workspace-app .docs-public-bar .link-button{display:inline-flex;align-items:center;gap:4px;text-decoration:none;font-size:12.5px}
+.workspace-app .docs-error{margin:12px 28px 0}
+.workspace-app .docs-loading{padding:28px;color:var(--text-muted);font-size:13px}
+.workspace-app .docs-none{max-width:520px;padding:28px;display:flex;flex-direction:column;gap:6px}
+.workspace-app .docs-none strong{color:var(--text);font-size:14px}
+.workspace-app .docs-none p{margin:0;color:var(--text-muted);font-size:13px;line-height:1.55}
+
+.workspace-app .docs-layout{flex:1;min-height:0;display:grid;grid-template-columns:256px minmax(0,1fr)}
+.workspace-app .docs-nav{display:flex;flex-direction:column;gap:1px;padding:16px 10px 24px;border-right:1px solid var(--border);overflow:auto}
+.workspace-app .docs-nav button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 12px;border:0;border-radius:5px;background:none;color:var(--text-muted);font:inherit;font-size:12.5px;text-align:left;cursor:pointer}
+.workspace-app .docs-nav button:hover{background:var(--surface);color:var(--text)}
+.workspace-app .docs-nav .docs-nav-title{margin-bottom:6px;color:var(--bright,var(--text));font-size:13.5px;font-weight:600}
+.workspace-app .docs-nav .docs-nav-folder{margin-top:8px;color:var(--text);font-weight:600}
+.workspace-app .docs-nav-item b{flex:none;width:44px;font:700 9.5px ui-monospace,monospace}
+.workspace-app .docs-nav-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.workspace-app .docs-main{min-width:0;overflow:auto;padding:28px 40px 80px}
+.workspace-app .docs-intro{max-width:1080px;padding-bottom:28px;border-bottom:1px solid var(--border)}
+.workspace-app .docs-intro h1{margin:0 0 8px;font-size:24px;font-weight:650;color:var(--bright,var(--text))}
+.workspace-app .docs-lede{margin:0 0 14px;color:var(--text-muted);font-size:14px;line-height:1.55}
+.workspace-app .docs-markdown{max-width:760px;color:var(--text);font-size:13.5px;line-height:1.65}
+.workspace-app .docs-markdown h1,.workspace-app .docs-markdown h2,.workspace-app .docs-markdown h3{margin:18px 0 8px;color:var(--bright,var(--text));font-size:15px}
+.workspace-app .docs-markdown p{margin:0 0 10px}
+.workspace-app .docs-markdown ul,.workspace-app .docs-markdown ol{margin:0 0 10px;padding-left:20px}
+.workspace-app .docs-markdown code{padding:1px 5px;border-radius:4px;background:var(--surface-2);font:12px ui-monospace,monospace}
+.workspace-app .docs-markdown pre{padding:10px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);overflow:auto}
+.workspace-app .docs-markdown pre code{padding:0;background:none}
+.workspace-app .docs-markdown a{color:var(--accent)}
+.workspace-app .docs-intro-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 28px;max-width:860px;margin-top:20px}
+.workspace-app .docs-intro-facts .wide{grid-column:1/-1}
+.workspace-app .docs-intro-facts h4,.workspace-app .docs-endpoint h4{margin:0 0 6px;color:var(--text-muted);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.workspace-app .docs-endpoint h4 small{margin-left:6px;font-weight:600;letter-spacing:0;text-transform:none}
+.workspace-app .docs-intro-facts p{margin:0;color:var(--text);font-size:13px}
+.workspace-app .docs-empty{color:var(--text-muted);font-size:13px}
+.workspace-app .docs-folder{max-width:1080px;padding:34px 0 0}
+.workspace-app .docs-folder h2{margin:0 0 4px;font-size:18px;font-weight:650;color:var(--bright,var(--text))}
+.workspace-app .docs-folder p{margin:0;color:var(--text-muted);font-size:13px}
+.workspace-app .docs-endpoint{max-width:1080px;padding:26px 0;border-bottom:1px solid var(--border);scroll-margin-top:12px}
+.workspace-app .docs-endpoint header h3{display:flex;align-items:baseline;gap:10px;margin:0 0 6px;font-size:16px;font-weight:600;color:var(--bright,var(--text))}
+.workspace-app .docs-endpoint header h3 b{font:700 12px ui-monospace,monospace}
+.workspace-app .docs-url{display:block;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font:12.5px ui-monospace,monospace;color:var(--text);word-break:break-all}
+.workspace-app .docs-endpoint-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,44%);gap:28px;margin-top:16px}
+.workspace-app .docs-endpoint-main{display:flex;flex-direction:column;gap:10px;min-width:0}
+.workspace-app .docs-endpoint-main h4{margin-top:8px}
+.workspace-app .docs-desc{position:relative;margin:0;color:var(--text);font-size:13.5px;line-height:1.6}
+.workspace-app .docs-edit-btn{margin-left:6px;padding:2px;border:0;background:none;color:var(--text-muted);cursor:pointer;vertical-align:middle;opacity:0}
+.workspace-app .docs-endpoint:hover .docs-edit-btn{opacity:1}
+.workspace-app .docs-add-desc{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border:1px dashed var(--border);border-radius:6px;background:none;color:var(--text-muted);font:inherit;font-size:12.5px;cursor:pointer}
+.workspace-app .docs-add-desc:hover{border-color:var(--accent);color:var(--accent)}
+.workspace-app .docs-add-desc.big{margin:4px 0 6px;padding:10px 14px}
+.workspace-app .docs-markdown .docs-add-desc{margin-top:4px}
+.workspace-app .docs-edit{display:flex;flex-direction:column;gap:6px}
+.workspace-app .docs-edit textarea,.workspace-app .docs-overview-edit textarea,.workspace-app .docs-draft textarea{width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid var(--border);border-radius:6px;background:var(--surface);color:var(--text);font:inherit;font-size:13px;line-height:1.5;resize:vertical}
+.workspace-app .docs-edit>div,.workspace-app .docs-overview-edit>div{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.workspace-app .docs-edit small{margin-right:auto;color:var(--text-muted);font-size:11.5px}
+.workspace-app .docs-edit .primary-button,.workspace-app .docs-overview-edit .primary-button,.workspace-app .docs-overview-edit .outline-button,.workspace-app .docs-draft-foot button{height:30px;padding:0 12px;border-radius:6px;font-size:12.5px}
+.workspace-app .docs-overview-edit{display:flex;flex-direction:column;gap:8px;max-width:760px}
+.workspace-app .docs-facts{display:flex;gap:10px;margin:0;font-size:12.5px}
+.workspace-app .docs-facts dt{color:var(--text-muted)}
+.workspace-app .docs-facts dd{margin:0;color:var(--text)}
+.workspace-app .docs-table{width:100%;border-collapse:collapse;font-size:12.5px}
+.workspace-app .docs-table td{padding:7px 10px;border-top:1px solid var(--border);vertical-align:top;color:var(--text)}
+.workspace-app .docs-table tr:last-child td{border-bottom:1px solid var(--border)}
+.workspace-app .docs-table td:first-child{width:34%;white-space:nowrap}
+.workspace-app .docs-table td code{font:12px ui-monospace,monospace;word-break:break-all}
+.workspace-app .docs-table td small{margin-left:6px;color:var(--text-muted);font-size:11px}
+.workspace-app .docs-table td span{display:block;margin-top:2px;color:var(--text-muted)}
+.workspace-app .docs-endpoint-side{display:flex;flex-direction:column;gap:12px;min-width:0}
+.workspace-app .docs-code-card{border:1px solid var(--border);border-radius:8px;background:var(--surface);overflow:hidden}
+.workspace-app .docs-code-head{display:flex;align-items:center;gap:2px;padding:4px 6px;border-bottom:1px solid var(--border);background:var(--surface-2,var(--bg))}
+.workspace-app .docs-code-head button{padding:4px 9px;border:0;border-radius:4px;background:none;color:var(--text-muted);font:inherit;font-size:12px;cursor:pointer}
+.workspace-app .docs-code-head button.active{background:var(--surface);color:var(--text);font-weight:600}
+.workspace-app .docs-code-head .docs-copy{margin-left:auto;display:inline-flex;align-items:center;gap:4px}
+.workspace-app .docs-code-head .docs-copy:hover{color:var(--accent)}
+.workspace-app .docs-status{padding:4px 6px;font:600 12px ui-monospace,monospace}
+.workspace-app .docs-status.ok{color:#22a55a}.workspace-app .docs-status.bad{color:#e05a5a}
+.workspace-app .docs-code{margin:0;padding:12px 14px;max-height:320px;overflow:auto;font:12px/1.55 ui-monospace,monospace;color:var(--text);white-space:pre}
+.workspace-app .docs-code.light{border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+
+.workspace-app .docs-draft{max-width:1080px;margin-bottom:24px;border:1px solid color-mix(in srgb,var(--accent) 40%,var(--border));border-radius:8px;background:var(--surface);overflow:hidden}
+.workspace-app .docs-draft-head{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-bottom:1px solid var(--border)}
+.workspace-app .docs-draft-head strong{display:inline-flex;align-items:center;gap:6px;color:var(--text);font-size:13.5px}
+.workspace-app .docs-draft-head strong svg{color:var(--accent)}
+.workspace-app .docs-draft-head span{color:var(--text-muted);font-size:12.5px}
+.workspace-app .docs-draft-item{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px;padding:10px 14px;border-bottom:1px solid var(--border);cursor:pointer}
+.workspace-app .docs-draft-item b{display:block;margin-bottom:4px;color:var(--text);font-size:12.5px}
+.workspace-app .docs-draft-item input{margin-top:3px}
+.workspace-app .docs-draft textarea:disabled{opacity:.5}
+.workspace-app .docs-draft-foot{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px}
+
+.workspace-app.docs-public{display:flex;flex-direction:column;height:100vh;background:var(--bg);color:var(--text)}
+.workspace-app .docs-public-top{display:flex;align-items:center;gap:14px;height:56px;padding:0 20px;border-bottom:1px solid var(--border);flex:none}
+.workspace-app .docs-public-top .brand{display:flex;align-items:center;gap:10px;color:var(--bright,var(--text));text-decoration:none}
+.workspace-app .docs-public-top .brand>span:nth-child(2):after{font-size:14px}
+.workspace-app .docs-public-sep{width:1px;height:20px;background:var(--border)}
+.workspace-app .docs-public-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;font-weight:600;color:var(--text)}
+.workspace-app .docs-public-top .outline-button{display:inline-flex;align-items:center;height:32px;padding:0 12px;font-size:12.5px;text-decoration:none}
+.workspace-app .docs-public-top .theme-toggle{width:32px;height:32px;border:1px solid var(--border);border-radius:50%;background:var(--surface);color:var(--text);cursor:pointer}
+@media (max-width:1100px){.workspace-app .docs-endpoint-grid{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:760px){.workspace-app .docs-layout{grid-template-columns:minmax(0,1fr)}.workspace-app .docs-nav{display:none}.workspace-app .docs-main{padding:20px}}
+.workspace-app .docs-lede p{margin:0 0 6px}
+.workspace-app .docs-lede a,.workspace-app .docs-markdown a{color:var(--accent);word-break:break-word}
