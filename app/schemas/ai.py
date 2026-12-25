@@ -220,6 +220,9 @@ class AgentConfirmation(BaseModel):
 
     method: str
     url: str
+    # for actions that aren't an HTTP send (create a monitor, write docs, add tests): what happens, and the button's label
+    summary: str | None = None
+    button: str | None = None
 
 
 class AgentProposedRequest(BaseModel):

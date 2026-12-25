@@ -11,6 +11,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.ai.agent.ops_tools import OPS_NAMES, OPS_PROMPT, OPS_TOOLS, OpsTools
 from app.ai.agent.request_agent import _ROWS, MAX_SENDS_PER_RUN, POINT_KINDS, SAFE_METHODS, RequestAgent, RunState, _fn, _truncate
 from app.core.exceptions import RequestNotFoundError
 from app.models.request import Request
@@ -62,7 +63,7 @@ final_answer format:
 - points: 2 to 8 items, each ONE short fact or action (max ~25 words), kind is one of:
   cause (why something fails), fix (concrete step), data (facts from the workspace or a response, with real names/values),
   insight (patterns, risks, improvements), next_step (useful follow-up), warning (risk: secrets in URLs, destructive calls).
-- Refer to requests by name in `backticks`. Use `code` on a point for a short snippet (max 12 lines) only when it helps."""
+- Refer to requests by name in `backticks`. Use `code` on a point for a short snippet (max 12 lines) only when it helps.""" + OPS_PROMPT
 
 _PROPOSED = {
     "type": "array",
@@ -134,6 +135,7 @@ WORKSPACE_TOOLS: list[dict[str, Any]] = [
          "limit": {"type": "integer", "minimum": 1, "maximum": 50}},
     ),
     _fn("request_history", "Who created a saved request, who edited it last and when, and its recent changes.", {"request_id": {"type": "string"}}, ["request_id"]),
+    *OPS_TOOLS,
     _fn(
         "final_answer",
         "Give the final answer as a title plus typed points. Call exactly once, last.",
@@ -183,13 +185,16 @@ def draft_from_saved(request: Request) -> RequestDraft:
     })
 
 
-class WorkspaceAgent(RequestAgent):
+ACTION_KINDS = {"MONITOR": "create_monitor", "DOCS": "write_docs", "TESTS": "add_tests", "RUN": "run_collection"}
+
+
+class WorkspaceAgent(OpsTools, RequestAgent):
     system_prompt = WORKSPACE_PROMPT
     tools = WORKSPACE_TOOLS
     step_max_tokens = 2200  # proposals with request bodies need room
 
     def __init__(self, db: Session, provider: Any | None = None, max_steps: int | None = None, relay: Any | None = None):
-        super().__init__(db, provider=provider, max_steps=max_steps or 6, relay=relay)
+        super().__init__(db, provider=provider, max_steps=max_steps or 8, relay=relay)
         self.collections = CollectionRepository(db)
 
     def _initial_messages(self, payload: AIAgentRunRequest) -> list[dict[str, Any]]:
@@ -197,6 +202,11 @@ class WorkspaceAgent(RequestAgent):
         for item in payload.history[-6:]:
             messages.append({"role": item.role, "content": item.content})
         messages.append({"role": "user", "content": payload.message})
+        c = payload.confirmed_request
+        if payload.allow_mutations and c and c.method in ACTION_KINDS:
+            # the same prompt comes back after the user confirmed the card: do exactly that action now
+            messages.append({"role": "system", "content": f"The user confirmed: {ACTION_KINDS[c.method]} ({c.url}). "
+                             "Call that tool again now with the same arguments, then report the result."})
         return messages
 
     # ------------------------------------------------------------------ data helpers
@@ -267,9 +277,10 @@ class WorkspaceAgent(RequestAgent):
                 reply=f"Confirm before running {collection_name}",
                 verdict="info",
                 title=f"Confirm: run the collection \"{collection_name}\"?",
-                points=[AgentPoint(kind="warning", text=f"It contains {', '.join(mutating)} requests, which can change data on the server, so I need your OK first.")],
+                points=[AgentPoint(kind="warning", text=f"{', '.join(mutating)} requests can change data on the server.")],
                 steps=state.steps,
-                needs_confirmation=AgentConfirmation(method="RUN", url=collection_name),
+                needs_confirmation=AgentConfirmation(method="RUN", url=collection_name, button="Run collection",
+                                                     summary=f"Runs every request of {collection_name} once, including its {', '.join(mutating)} requests."),
             )
         state.sends += 1
         iterations = max(1, min(int(args.get("iterations") or 1), 5))
@@ -410,6 +421,9 @@ class WorkspaceAgent(RequestAgent):
 
         if name in ("workspace_members", "workspace_activity", "request_history"):
             return self._team_tool(user, name, args, state)
+
+        if name in OPS_NAMES:
+            return await self._ops_tool(user, payload, name, args, state)
 
         return {"error": f"Unknown tool {name}"}
 

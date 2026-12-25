@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import {
   Bot, Plus, Send, Trash2, Search, Terminal, FolderOpen, Activity, AlertCircle, Layers, HeartPulse,
-  Wand2, PlayCircle, Variable, BookOpen, RotateCw, Loader2,
+  PlayCircle, BookOpen, RotateCw, Loader2, FlaskConical,
 } from 'lucide-react'
 import { confirmDialog } from './ConfirmDialog'
 import { api } from '../../api'
@@ -31,12 +31,12 @@ type ForgeMessage = {
 const ACCENT = 'var(--accent-solid)'
 
 const SUGGESTIONS = [
-  { title: 'Workspace health check', icon: HeartPulse, prompt: 'Give me a health check of my workspace: what is set up, what is missing, and what to improve first.', desc: 'What is set up, missing, or risky' },
-  { title: 'Find failing requests', icon: AlertCircle, prompt: 'Which of my requests failed recently, why, and how do I fix them?', desc: 'Reads your run history and diagnoses errors' },
-  { title: 'Check my GET requests', icon: PlayCircle, prompt: 'Run my saved GET requests and tell me which ones work and which fail.', desc: 'Runs them for real and reports status' },
-  { title: 'Design a CRUD collection', icon: Wand2, prompt: 'Design a CRUD collection for a "products" REST resource at https://api.example.com/products.', desc: 'Proposes requests you can save in one click' },
-  { title: 'Explain my environments', icon: Variable, prompt: 'Explain my environments and which variables my requests depend on.', desc: 'Variables, usage and gaps' },
-  { title: 'Document a collection', icon: BookOpen, prompt: 'Write short documentation for my largest collection: purpose of each request and what it returns.', desc: 'Endpoint-by-endpoint summary' },
+  { title: 'Check my whole API', icon: HeartPulse, prompt: 'Check my whole API: run it and tell me what fails, why, and how to fix it.', desc: 'Runs your collections and explains failures' },
+  { title: 'Why did a monitor fail?', icon: Activity, prompt: "Why did my monitor's last failed run fail, and how do I fix it?", desc: 'Reads saved monitor runs' },
+  { title: 'Make tests for every endpoint', icon: FlaskConical, prompt: 'Make tests for every endpoint of my largest collection.', desc: 'Written from real responses, asks first' },
+  { title: 'Find failing requests', icon: AlertCircle, prompt: 'Which of my requests failed recently, why, and how do I fix them?', desc: 'Reads your history and diagnoses errors' },
+  { title: 'Monitor a collection', icon: PlayCircle, prompt: 'Set up a daily monitor for my largest collection.', desc: 'Scheduled runs with alerts, asks first' },
+  { title: 'Document a collection', icon: BookOpen, prompt: 'Write the docs for my largest collection.', desc: 'Overview and endpoint descriptions, saved' },
 ]
 
 const LOADING_PHRASES = ['Reading your workspace', 'Looking at requests and history', 'Running checks', 'Writing the answer']
@@ -359,7 +359,9 @@ export function ForgeAIPanel({ requests = [], collections = [], environments = [
                           onConfirm={() => m.prompt && m.result?.needs_confirmation && handleSend(m.prompt, {
                             allowMutations: true,
                             confirmed: { method: m.result.needs_confirmation.method, url: m.result.needs_confirmation.url },
-                            displayText: `Confirmed: send ${m.result.needs_confirmation.method} ${m.result.needs_confirmation.url}`,
+                            displayText: m.result.needs_confirmation.button
+                              ? `Confirmed: ${m.result.needs_confirmation.button.toLowerCase()} (${m.result.needs_confirmation.url})`
+                              : `Confirmed: send ${m.result.needs_confirmation.method} ${m.result.needs_confirmation.url}`,
                           })}
                           onAsk={text => handleSend(text)}
                           onSaveProposals={saveProposals}
@@ -441,7 +443,7 @@ function EmptyState({ onPick, counts }: { onPick: (prompt: string) => void; coun
       <p style={{ margin: '0 0 28px', fontSize: '14.5px', color: 'var(--text-muted)', lineHeight: 1.6, maxWidth: '560px' }}>
         {empty
           ? 'Your workspace is empty. Ask Forge AI to design requests for an API and save them in one click.'
-          : `Forge AI reads your ${counts.requests} ${counts.requests === 1 ? 'request' : 'requests'}, ${counts.collections} ${counts.collections === 1 ? 'collection' : 'collections'} and run history, runs requests when you ask, and answers in short, actionable points.`}
+          : `Forge AI reads your ${counts.requests} ${counts.requests === 1 ? 'request' : 'requests'}, ${counts.collections} ${counts.collections === 1 ? 'collection' : 'collections'}, runs and monitors. It runs them when you ask, and asks before it adds a monitor, docs or tests.`}
       </p>
 
       <div style={{ fontSize: '10.5px', fontWeight: 650, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '10px' }}>Try</div>

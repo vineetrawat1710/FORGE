@@ -1455,3 +1455,9 @@
 .workspace-app .fork-error{max-width:560px;padding:28px}
 .workspace-app .fork-error strong{display:block;margin-bottom:6px;color:var(--text);font-size:14px}
 .workspace-app .fork-error p{margin:0;color:var(--text-muted);font-size:13px}
+
+/* AI asks before an action in Forge (create a monitor, write docs, add tests) */
+.ai-action-confirm { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--border); border-left: 3px solid var(--accent-solid); border-radius: 8px; background: var(--bg); }
+.ai-action-confirm-text { font-size: 12.5px; line-height: 1.5; color: var(--text); margin-bottom: 10px; }
+.ai-action-confirm-go { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 6px; border: none; font-size: 12px; font-weight: 600; cursor: pointer; background: var(--accent-solid); color: var(--on-accent, #fff); }
+.ai-action-confirm-go:hover { filter: brightness(1.08); }

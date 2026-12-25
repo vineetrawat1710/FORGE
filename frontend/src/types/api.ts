@@ -214,7 +214,7 @@ export type AgentResult = {
   steps: AgentStep[]
   execution: ExecutionResult | null
   suggested_request: AgentSuggestedRequest | null
-  needs_confirmation: { method: string; url: string } | null
+  needs_confirmation: { method: string; url: string; summary?: string | null; button?: string | null } | null
   proposed_requests: AgentProposedRequest[]
   proposed_collection: string | null
   conversation_id?: string | null

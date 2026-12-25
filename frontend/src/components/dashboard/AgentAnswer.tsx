@@ -123,7 +123,17 @@ function PointRow({ point, size, onAsk }: { point: AgentPoint; size: 'compact' |
   )
 }
 
-function ConfirmationCard({ method, url, onConfirm, onCancel }: { method: string; url: string; onConfirm: () => void; onCancel: () => void }) {
+function ConfirmationCard({ method, url, summary, button, onConfirm, onCancel }: { method: string; url: string; summary?: string | null; button?: string | null; onConfirm: () => void; onCancel: () => void }) {
+  if (summary) return (
+    // an action in Forge (a monitor, docs, tests), not an HTTP send
+    <div className="ai-action-confirm">
+      <div className="ai-action-confirm-text">{summary}</div>
+      <div style={{ display: 'flex', gap: '8px' }}>
+        <button type="button" className="ai-action-confirm-go" onClick={onConfirm}>{button || 'Do it'}</button>
+        <button type="button" onClick={onCancel} style={actionButton}>Cancel</button>
+      </div>
+    </div>
+  )
   const destructive = method === 'DELETE'
   const color = destructive ? '#ef4444' : '#f59e0b'
   return (
@@ -304,6 +314,8 @@ export function AgentResultCard({
         <ConfirmationCard
           method={result.needs_confirmation.method}
           url={result.needs_confirmation.url}
+          summary={result.needs_confirmation.summary}
+          button={result.needs_confirmation.button}
           onConfirm={() => { setConfirmDismissed(true); onConfirm() }}
           onCancel={() => setConfirmDismissed(true)}
         />

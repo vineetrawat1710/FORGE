@@ -187,8 +187,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
 
   const confirmAgentExecution = useCallback((message: AgentChatMessage) => {
     if (message.role !== 'ai' || !message.prompt || !message.result?.needs_confirmation) return
-    const { method, url } = message.result.needs_confirmation
-    askAI(message.prompt, { allowMutations: true, confirmed: { method, url }, displayText: `Confirmed: send ${method} ${url}` })
+    const { method, url, button } = message.result.needs_confirmation
+    askAI(message.prompt, { allowMutations: true, confirmed: { method, url }, displayText: button ? `Confirmed: ${button.toLowerCase()} (${url})` : `Confirmed: send ${method} ${url}` })
   }, [askAI])
 
   const applyAgentSuggestion = useCallback((suggestion: AgentSuggestedRequest, rerun: boolean) => {
