@@ -163,7 +163,8 @@ async def connect(p: Prepared):
             ctx.verify_mode = ssl.CERT_NONE
     return await ws_connect(p.url, sock=sock, ssl=ctx, server_hostname=parsed.hostname if ctx else None,
                             additional_headers=p.headers, subprotocols=p.protocols or None, open_timeout=p.timeout,
-                            max_size=MAX_MESSAGE_BYTES, user_agent_header="Forge (WebSocket)", ping_interval=20, ping_timeout=20)
+                            max_size=MAX_MESSAGE_BYTES, user_agent_header="Forge (WebSocket)", ping_interval=20, ping_timeout=20,
+                            close_timeout=3)
 
 
 def _close_reason(exc: Exception) -> str:
@@ -191,12 +192,7 @@ async def relay(page, target, p: Prepared) -> None:
             msg = await page.receive_json()
             kind = msg.get("type")
             if kind == "close":
-                closed_by["by"] = "you"
-                code = int(msg.get("code") or 1000)
-                try:  # a server slow to finish the closing handshake must not keep "Disconnect" waiting
-                    await asyncio.wait_for(target.close(code if 1000 <= code < 5000 else 1000, str(msg.get("reason") or "")[:120]), 3)
-                except asyncio.TimeoutError:
-                    pass
+                closed_by["by"] = "you"  # the page hears "closed" at once; the remote side is closed after that
                 return
             if kind != "send":
                 continue
@@ -243,17 +239,19 @@ async def relay(page, target, p: Prepared) -> None:
                 logger.info("WebSocket relay stopped: %s", exc)
     for t in pending:
         t.cancel()
+    # tell the page first: some servers never finish the closing handshake, and "Disconnect" must not wait for them
+    if closed_by["by"] != "page":
+        by = closed_by["by"]
+        reason = (target.close_reason if by == "server" else "") or ("Closed after 30 minutes (the session limit)." if by == "limit" else "")
+        code = (target.close_code if by == "server" else None) or (1000 if by in ("you", "limit") else 1006)
+        try:
+            await page.send_json({"type": "closed", "code": code, "reason": reason, "by": by, "at": _now()})
+        except Exception:
+            pass
     try:
         await asyncio.wait_for(target.close(), 3)
     except Exception:
-        pass
-    if closed_by["by"] != "page":
-        reason = target.close_reason or ("Closed after 30 minutes (the session limit)." if closed_by["by"] == "limit" else "")
-        code = target.close_code or (1000 if closed_by["by"] in ("you", "limit") else 1006)
-        try:
-            await page.send_json({"type": "closed", "code": code, "reason": reason, "by": closed_by["by"], "at": _now()})
-        except Exception:
-            pass
+        target.transport.abort() if getattr(target, "transport", None) else None
 
 
 def acquire(user_id: str) -> bool:

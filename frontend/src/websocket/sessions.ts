@@ -1,4 +1,5 @@
 import { currentWorkspaceId, wsApi } from '../api'
+import { accessBlocked } from '../localHelper'
 import type { WsFormat } from '../types/api'
 
 /** One WebSocket connection per editor tab. Kept outside React so it survives switching tabs. */
@@ -158,7 +159,12 @@ export async function connect(tabId: string, spec: ConnectSpec, isRetry = false)
       const data = binary ? toBase64(ev.data as ArrayBuffer) : String(ev.data)
       push(tabId, { dir: 'received', data, binary, size: binary ? (ev.data as ArrayBuffer).byteLength : byteSize(data) })
     }
-    socket.onerror = () => { if (!opened) push(tabId, { dir: 'event', level: 'error', data: `Could not connect to ${resolved}. Is the server running?` }) }
+    socket.onerror = () => {
+      if (opened) return
+      void accessBlocked().then(blocked => push(tabId, { dir: 'event', level: 'error', data: blocked
+        ? 'Your browser blocked Forge from reaching this computer. Click the icon left of the address bar, open Site settings, set Local network access to Allow, then connect again.'
+        : `Could not connect to ${resolved}. Check that the server is running. If your browser asks to let this site reach devices on your network, choose Allow.` }))
+    }
     socket.onclose = ev => finish(tabId, socket, opened, ev.code, ev.reason, entry(tabId).closing ? 'you' : 'server')
     return
   }
@@ -178,7 +184,10 @@ export async function connect(tabId: string, spec: ConnectSpec, isRetry = false)
     } else if (type === 'message' || type === 'sent') {
       push(tabId, { dir: type === 'sent' ? 'sent' : 'received', data: String(msg.data ?? ''), binary: !!msg.binary, size: Number(msg.size) || 0, at: msg.at as string })
     } else if (type === 'closed') {
+      // the connection is over: show it now rather than when the socket to Forge finishes closing
       closedInfo = { code: Number(msg.code) || 1006, reason: String(msg.reason || ''), by: String(msg.by || 'server') }
+      finish(tabId, socket, opened, closedInfo.code, closedInfo.reason, closedInfo.by)
+      try { socket.close(1000) } catch { /* already closing */ }
     } else if (type === 'error') {
       push(tabId, { dir: 'event', level: 'error', data: String(msg.message || 'Something went wrong.') })
     }

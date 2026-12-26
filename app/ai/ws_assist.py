@@ -57,10 +57,11 @@ async def write(provider: Any, url: str, items: list[dict[str, Any]], want: str)
     if isinstance(text, (dict, list)):
         text = json.dumps(text, indent=2)
     text = str(text or "").strip()
-    fmt = "json" if data.get("format") == "json" else "text"
-    if fmt == "json":
-        try:
-            text = json.dumps(json.loads(text), indent=2)
-        except ValueError:
-            fmt = "text"
+    fmt = "text"
+    try:  # JSON whatever the model called it: shown pretty, sent as JSON
+        parsed = json.loads(text)
+        if isinstance(parsed, (dict, list)):
+            text, fmt = json.dumps(parsed, indent=2), "json"
+    except ValueError:
+        pass
     return {"message": text, "format": fmt, "explanation": str(data.get("explanation") or "")[:300]}

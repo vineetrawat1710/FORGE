@@ -25,7 +25,7 @@ export async function checkHelper(force = false): Promise<HelperState> {
 }
 
 /** Chrome asks before a website may reach programs on the user's computer; after Block it never asks again. */
-async function accessBlocked(): Promise<boolean> {
+export async function accessBlocked(): Promise<boolean> {
   for (const name of ['local-network-access', 'loopback-network']) {
     try {
       const status = await navigator.permissions.query({ name: name as PermissionName })
