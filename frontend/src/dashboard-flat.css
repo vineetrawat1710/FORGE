@@ -129,6 +129,7 @@
 .workspace-app .json-response{font-size:13px}
 .workspace-app .response-header{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:20px;flex-wrap:wrap}
 .workspace-app .response-header>div:first-child{display:flex;align-items:baseline;gap:14px;order:1}
+.workspace-app .response-header>.response-actions{order:2;margin-left:auto}
 .workspace-app .response-header>div:first-child .eyebrow{font-size:11px;letter-spacing:.12em;color:var(--muted)}
 .workspace-app .response-header>div:first-child .response-meta{font-size:13px;font-weight:600;color:var(--muted)}
 .workspace-app .response-header>div:first-child .response-meta{cursor:default;letter-spacing:.01em}

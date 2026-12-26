@@ -51,6 +51,8 @@ export type EnvironmentDetail = EnvironmentSummary & {
 }
 
 export type RequestItem = {
+  kind?: 'http' | 'websocket'
+  ws_config?: WsConfig | null
   id: string
   name: string
   description?: string | null
@@ -141,6 +143,11 @@ export type PostmanPreviewResponse = {
   variables_count: number
 }
 
+export type WsFormat = 'json' | 'text' | 'binary'
+export type WsSavedMessage = { name: string; body: string; format: WsFormat }
+/** A WebSocket request's saved messages and connection settings. */
+export type WsConfig = { messages: WsSavedMessage[]; protocols: string[]; reconnect: boolean; format: WsFormat }
+
 export type RequestDraft = {
   name: string
   method: string
@@ -148,6 +155,9 @@ export type RequestDraft = {
   collection_id?: string | null
   folder_id?: string | null
   editor: RequestEditorValue
+  /** "websocket": editor.body is the message being written, ws holds saved messages and settings */
+  kind?: 'http' | 'websocket'
+  ws?: WsConfig
 }
 
 export type RequestSavePayload = {
@@ -169,6 +179,8 @@ export type RequestSavePayload = {
   verify_ssl: boolean
   pre_request_script?: string | null
   test_script?: string | null
+  kind?: 'http' | 'websocket'
+  ws_config?: WsConfig | null
 }
 
 export type AgentVerdict = 'success' | 'redirect' | 'client_error' | 'server_error' | 'network_error' | 'not_sent' | 'info'

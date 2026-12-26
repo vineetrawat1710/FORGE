@@ -323,6 +323,8 @@ export const api = {
     chat: (value: unknown) => request('/api/v1/ai/chat', { method: 'POST', ...body(value) }), 
     generateRequest: (value: unknown) => request('/api/v1/ai/generate-request', { method: 'POST', ...body(value) }), 
     diagnose: (payload: { request: unknown; response: unknown }) => request<import('./components/dashboard/Diagnosis').Diagnosis>('/api/v1/ai/diagnose', { method: 'POST', ...body(payload) }),
+    websocket: (value: { mode: 'explain' | 'write'; url: string; messages: Array<{ dir: string; data: string }>; prompt?: string | null }) =>
+      request<{ title?: string; points?: Array<{ kind: string; text: string }>; message?: string; format?: 'json' | 'text'; explanation?: string }>('/api/v1/ai/websocket', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     graphqlQuery: (value: { prompt: string; schema_sdl: string; query?: string | null; errors?: string[] }) => request<{ query: string; variables: string; explanation: string }>('/api/v1/ai/graphql-query', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     writeTests: (value: unknown) => request<WriteTestsResult>('/api/v1/ai/write-tests', { method: 'POST', timeoutMs: 90000, ...body(value) }),
     explainResponse: (value: unknown) => request('/api/v1/ai/explain-response', { method: 'POST', ...body(value) }), 
@@ -359,3 +361,16 @@ export const api = {
   imports: { parseCurl: (content: string) => request<any>('/api/v1/import/curl/parse', { method: 'POST', ...body({ content }) }), postman: (value: unknown) => request('/api/v1/import/postman', { method: 'POST', ...body(value) }), postmanPreview: (value: unknown) => request<any>('/api/v1/import/postman/preview', { method: 'POST', ...body(value) }), openapi: (value: unknown) => request('/api/v1/import/openapi', { method: 'POST', ...body(value) }), openapiPreview: (value: unknown) => request<OpenAPIPreviewResponse>('/api/v1/import/openapi/preview', { method: 'POST', timeoutMs: 40000, ...body(value) }), curl: (value: unknown) => request('/api/v1/import/curl', { method: 'POST', ...body(value) }), environment: (content: string) => request<{ environment_id: string; notes: string[] }>('/api/v1/import/environment', { method: 'POST', ...body({ content }) }) },
   exports: { environment: (id: string, includeSecrets = false) => request<{ filename: string; content: string }>(`/api/v1/export/environment/${id}${includeSecrets ? '?include_secrets=true' : ''}`), postman: (id: string) => request<any>(`/api/v1/export/postman/${id}`), openapi: (id: string) => request<any>(`/api/v1/export/openapi/${id}`), curl: (id: string) => request<any>(`/api/v1/export/curl/${id}`) },
 }
+
+/** WebSocket requests: Forge's server opens the connection (see app/routers/ws_router.py). */
+export const wsApi = {
+  /** Checks the request (and refreshes the sign-in if needed); gives the URL with variables and params filled in. */
+  resolve: (draft: unknown) => request<{ url: string }>('/api/v1/ws/resolve', { method: 'POST', body: JSON.stringify({ request: draft }) }),
+  /** The address of Forge's relay, ws:// or wss:// like the page. */
+  relayUrl: () => {
+    const base = API_BASE ? new URL(API_BASE, window.location.href) : new URL(window.location.href)
+    return `${base.protocol === 'https:' ? 'wss:' : 'ws:'}//${base.host}/api/v1/ws/connect`
+  },
+  token: () => localStorage.getItem('api_studio_access_token') || '',
+}
+

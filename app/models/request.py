@@ -58,6 +58,10 @@ class Request(Base):
     description: Mapped[str | None] = mapped_column(String(255), nullable=True)
     method: Mapped[str] = mapped_column(String(10), nullable=False)
     url: Mapped[str] = mapped_column(String(2048), nullable=False)
+    # "http" (GraphQL is an http request with a graphql body) or "websocket": then `body` is the message being written
+    # and ws_config holds the saved messages and connection settings
+    kind: Mapped[str] = mapped_column(String(16), nullable=False, default="http", server_default="http")
+    ws_config: Mapped[dict | None] = mapped_column(JSON().with_variant(JSONB, "postgresql"), nullable=True)
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
     body_type: Mapped[str] = mapped_column(String(20), nullable=False, default=BodyType.NONE.value)
     timeout: Mapped[int] = mapped_column(nullable=False, default=30)

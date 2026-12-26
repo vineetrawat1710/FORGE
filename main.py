@@ -58,6 +58,7 @@ from app.routers.docs_router import router as docs_router, public_router as docs
 from app.routers.monitor_router import internal_router as monitor_internal_router, notifications_router, router as monitor_router
 from app.routers.collection_router import router as collection_router
 from app.routers.ai_router import router as ai_router
+from app.routers.ws_router import router as ws_router
 from app.routers.import_export_router import router as import_export_router
 from app.routers.environment_router import router as environment_router
 from app.routers.globals_router import router as globals_router
@@ -225,7 +226,7 @@ class BodySizeLimitMiddleware(BaseHTTPMiddleware):
 # Its one outside connection is the Forge local helper on the user's own computer (port 47823).
 SPA_CSP = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "font-src 'self' data:; connect-src 'self' http://127.0.0.1:47823; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+    "font-src 'self' data:; connect-src 'self' http://127.0.0.1:47823 ws://localhost:* ws://127.0.0.1:* wss://localhost:* wss://127.0.0.1:*; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 )
 API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
@@ -360,6 +361,7 @@ app.include_router(request_router)
 app.include_router(history_router)
 app.include_router(import_export_router)
 app.include_router(ai_router)
+app.include_router(ws_router)
 # The built web app (npm run build -> frontend/dist). Only that folder is served: never the source tree.
 FRONTEND_DIST = (Path(__file__).parent / "frontend" / "dist").resolve()
 

@@ -6,7 +6,7 @@ from typing import List
 
 from app.core.database import get_db
 from app.dependencies import get_current_user
-from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIGraphQLQueryRequest, AIDiagnoseRequest, AIConversationCreate, AIConversationResponse
+from app.schemas.ai import AIAgentRunRequest, AIAgentRunResponse, AIWorkspaceAgentRequest, AIChatRequest, AIDocumentRequest, AIGenerateCodeRequest, AIGenerateRequestRequest, AIExplainResponseRequest, AISearchRequest, AIWriteTestsRequest, AIGraphQLQueryRequest, AIWebSocketRequest, AIDiagnoseRequest, AIConversationCreate, AIConversationResponse
 from app.schemas.user import UserResponse
 from app.ai.agent.request_agent import RequestAgent
 from app.ai.agent.workspace_agent import WorkspaceAgent
@@ -232,6 +232,30 @@ async def graphql_query(payload: AIGraphQLQueryRequest, current_user: UserRespon
         return await write_query(provider, payload.prompt, payload.schema_sdl, payload.query, payload.errors)
     except GroqError as exc:
         logger.warning("graphql-query failed for user %s: %s", current_user.id, exc)
+        raise HTTPException(status_code=503, detail="The AI is busy right now. Try again in a minute.") from exc
+
+
+@router.post("/websocket")
+async def websocket_assist(payload: AIWebSocketRequest, current_user: UserResponse = Depends(get_current_user)):
+    """WebSocket requests: explain the conversation, or write the next message."""
+    from app.ai import ws_assist
+    from app.ai.providers.groq_provider import GroqError, GroqProvider
+    from app.core.config import get_settings
+
+    check_rate_limit(str(current_user.id))
+    if payload.mode == "write" and not (payload.prompt or "").strip():
+        raise HTTPException(status_code=422, detail="Say what the message should do.")
+    try:
+        provider = GroqProvider(model=get_settings().ai_chat_model)
+    except ValueError as exc:
+        raise HTTPException(status_code=503, detail=f"AI is not configured: {exc}") from exc
+    items = [m.model_dump() for m in payload.messages]
+    try:
+        if payload.mode == "explain":
+            return await ws_assist.explain(provider, payload.url, items, payload.prompt)
+        return await ws_assist.write(provider, payload.url, items, payload.prompt or "")
+    except GroqError as exc:
+        logger.warning("websocket assist failed for user %s: %s", current_user.id, exc)
         raise HTTPException(status_code=503, detail="The AI is busy right now. Try again in a minute.") from exc
 
 

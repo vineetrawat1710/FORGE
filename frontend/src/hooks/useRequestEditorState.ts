@@ -5,7 +5,7 @@ import { api, executeWithHelper } from '../api'
 import { helperReady } from '../localHelper'
 import { getPrefs } from '../prefs'
 import type { ExecutionResult, RequestDraft, RequestItem } from '../types/api'
-import { defaultDraft, graphqlDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
+import { defaultDraft, graphqlDraft, websocketDraft, draftFromRequest, executionPayloadFromDraft, fingerprint, savePayloadFromDraft } from '../utils/requestSerialization'
 
 export type EditorTab = {
   tabId: string
@@ -78,8 +78,8 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
     }
   }, [tabs, setGlobalError])
 
-  const reset = useCallback((collectionId?: string | null, folderId?: string | null, kind: 'http' | 'graphql' = 'http') => {
-    const nextDraft = kind === 'graphql' ? graphqlDraft(collectionId, folderId) : defaultDraft(collectionId, folderId)
+  const reset = useCallback((collectionId?: string | null, folderId?: string | null, kind: 'http' | 'graphql' | 'websocket' = 'http') => {
+    const nextDraft = kind === 'graphql' ? graphqlDraft(collectionId, folderId) : kind === 'websocket' ? websocketDraft(collectionId, folderId) : defaultDraft(collectionId, folderId)
     const newTab: EditorTab = {
       tabId: crypto.randomUUID(),
       active: null,
@@ -183,6 +183,7 @@ export function useRequestEditorState(loadWorkspace: () => Promise<void>, setGlo
    *  request is saved under a name taken from its URL (rename it any time). */
   const execute = useCallback(async () => {
     if (!activeTab) return
+    if (activeTab.draft.kind === 'websocket') return  // WebSocket tabs connect and send from their own panel
     if (!activeTab.draft.url.trim()) {
       setGlobalError('Enter a URL to send this request.')
       return

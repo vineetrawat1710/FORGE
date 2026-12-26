@@ -27,10 +27,10 @@ from app.services.collection_tools import CollectionTools
 COLLECTION_FIELDS = ("description", "overview", "auth", "variables", "pre_request_script", "test_script")
 FOLDER_FIELDS = ("name", "description", "parent", "auth", "pre_request_script", "test_script")
 REQUEST_FIELDS = ("name", "method", "url", "description", "folder", "body", "body_type", "headers", "query", "auth",
-                  "pre_request_script", "test_script", "timeout", "follow_redirects", "verify_ssl")
+                  "pre_request_script", "test_script", "timeout", "follow_redirects", "verify_ssl", "kind", "ws_config")
 AUTH_FIELDS = ("type", "token", "username", "password", "api_key_name", "api_key_value", "api_key_in", "options")
 FIELD_LABEL = {"pre_request_script": "pre-request script", "test_script": "tests", "body_type": "body type", "follow_redirects": "redirects",
-               "verify_ssl": "SSL check", "query": "query params", "parent": "parent folder", "folder": "folder"}
+               "verify_ssl": "SSL check", "kind": "request type", "ws_config": "saved messages and settings", "query": "query params", "parent": "parent folder", "folder": "folder"}
 
 
 def _now() -> datetime:
@@ -49,6 +49,9 @@ def _request_state(r: Request, folder_key) -> dict[str, Any]:
         "auth": {f: copy.deepcopy(getattr(a, f)) for f in AUTH_FIELDS} if a is not None and a.type != "none" else None,
         "pre_request_script": r.pre_request_script or None, "test_script": r.test_script or None,
         "timeout": r.timeout, "follow_redirects": bool(r.follow_redirects), "verify_ssl": bool(r.verify_ssl),
+        # only WebSocket requests carry these, so forks made before they existed see no change
+        "kind": r.kind if (r.kind or "http") != "http" else None,
+        "ws_config": copy.deepcopy(r.ws_config) if r.ws_config else None,
     }
 
 
@@ -355,8 +358,9 @@ class ForkService:
         return depth
 
     def _write_request(self, row: Request, state: dict, folder_id: UUID | None) -> None:
-        for f in ("description", "body", "pre_request_script", "test_script"):
+        for f in ("description", "body", "pre_request_script", "test_script", "ws_config"):
             setattr(row, f, state.get(f))
+        row.kind = state.get("kind") or "http"
         for f in ("name", "method", "url", "body_type", "timeout", "follow_redirects", "verify_ssl"):
             if state.get(f) is not None:
                 setattr(row, f, state.get(f))

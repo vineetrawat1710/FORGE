@@ -1,6 +1,6 @@
 import { getPrefs } from '../prefs'
 import { defaultEditorValue, type RequestEditorValue, type RequestRow } from '../RequestEditor'
-import type { RequestDraft, RequestItem, RequestSavePayload } from '../types/api'
+import type { RequestDraft, RequestItem, RequestSavePayload, WsConfig } from '../types/api'
 
 export const fingerprint = (value: unknown): string => JSON.stringify(value)
 
@@ -78,14 +78,32 @@ export const graphqlDraft = (collectionId?: string | null, folderId?: string | n
   return { ...d, name: 'Untitled GraphQL request', method: 'POST', editor: { ...d.editor, body_type: 'graphql', body: JSON.stringify({ query: '', variables: '' }) } }
 }
 
-export const draftFromRequest = (request: RequestItem): RequestDraft => ({
-  name: request.name,
-  method: request.method,
-  url: request.url,
-  collection_id: request.collection_id || null,
-  folder_id: request.folder_id || null,
-  editor: editorFromRequest(request),
-})
+export const defaultWsConfig = (): WsConfig => ({ messages: [], protocols: [], reconnect: false, format: 'json' })
+
+/** A new WebSocket request: a ws URL, a message to write, and saved messages. */
+export const websocketDraft = (collectionId?: string | null, folderId?: string | null): RequestDraft => {
+  const d = defaultDraft(collectionId, folderId)
+  return { ...d, name: 'Untitled WebSocket request', kind: 'websocket', ws: defaultWsConfig(), editor: { ...d.editor, body_type: 'none', body: '' } }
+}
+
+export const isWebSocket = (draft?: { kind?: string } | null) => draft?.kind === 'websocket'
+
+export const draftFromRequest = (request: RequestItem): RequestDraft => {
+  const draft: RequestDraft = {
+    name: request.name,
+    method: request.method,
+    url: request.url,
+    collection_id: request.collection_id || null,
+    folder_id: request.folder_id || null,
+    editor: editorFromRequest(request),
+  }
+  if (request.kind === 'websocket') {
+    draft.kind = 'websocket'
+    draft.ws = { ...defaultWsConfig(), ...(request.ws_config || {}) }
+    draft.editor = { ...draft.editor, body_type: 'none', body: request.body || '' }
+  }
+  return draft
+}
 
 /** The folder a draft is in. Moving it to another collection leaves its folder behind. */
 const draftFolder = (draft: RequestDraft, active: RequestItem | null, collectionId: string | null): string | null => {
@@ -105,6 +123,8 @@ export const savePayloadFromDraft = (draft: RequestDraft, active: RequestItem | 
   environment_id: active?.environment_id || null,
   is_favorite: active?.is_favorite || false,
   ...editorPayload(draft.editor),
+  // a WebSocket request keeps the message being written in body
+  ...(draft.kind === 'websocket' ? { kind: 'websocket' as const, ws_config: draft.ws || defaultWsConfig(), body: draft.editor.body || null, body_type: 'none' as const } : {}),
 })
 
 /** Payload for POST /requests/execute: runs exactly what is in the editor, saved or not. */

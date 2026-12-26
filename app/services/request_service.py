@@ -121,6 +121,8 @@ class RequestService:
             is_favorite=request.is_favorite,
             pre_request_script=request.pre_request_script,
             test_script=request.test_script,
+            kind=request.kind or "http",
+            ws_config=request.ws_config,
             created_at=request.created_at,
             updated_at=request.updated_at,
             headers=headers,
@@ -152,6 +154,8 @@ class RequestService:
             is_favorite=payload.is_favorite,
             pre_request_script=payload.pre_request_script,
             test_script=payload.test_script,
+            kind=payload.kind,
+            ws_config=payload.ws_config.model_dump() if payload.ws_config else None,
         )
         created = self.repository.create(request)
         self.repository.add_headers(created.id, self._build_headers(payload.headers))
@@ -185,6 +189,8 @@ class RequestService:
             data["url"] = str(data["url"])
         if "body_type" in data and data["body_type"] is not None:
             data["body_type"] = data["body_type"].value
+        if "kind" in data and data["kind"] is None:
+            del data["kind"]
         if "collection_id" in data or "folder_id" in data:
             from app.models.folder import Folder
             from app.services.folder_service import FolderService
@@ -239,6 +245,8 @@ class RequestService:
             "is_favorite": request.is_favorite,
             "pre_request_script": request.pre_request_script,
             "test_script": request.test_script,
+            "kind": request.kind or "http",
+            "ws_config": request.ws_config,
             "collection_id": request.collection_id,
             "folder_id": request.folder_id,
             "environment_id": request.environment_id,

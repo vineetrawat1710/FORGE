@@ -87,9 +87,16 @@ export function RequestAgentPanel({
     conversationEndRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [conversation.length, loading])
 
-  const suggestions = getContextualSuggestions(url, hasResponse, responseStatus)
+  // a WebSocket tab: its own AI (Write with AI, Explain with AI) sits next to the messages; the agent here answers questions
+  const isWs = method === 'WS'
+  const suggestions: SuggestionItem[] = isWs ? [
+    { label: 'How do I authenticate?', hint: 'Headers, a token in the URL, or a first message', icon: <Shield size={14} />, prompt: 'How should I authenticate this WebSocket connection: a header, a token in the URL, or a first message? Explain the options for this server.' },
+    { label: 'Find a saved request', hint: 'Searches your collections', icon: <Search size={14} />, prompt: 'Which saved requests do I have for this API?' },
+  ] : getContextualSuggestions(url, hasResponse, responseStatus)
   const lastIndex = conversation.length - 1
-  const heading = emptyHeading(url, hasResponse, responseStatus)
+  const heading = isWs
+    ? { title: 'WebSocket request', text: 'In the request, Write with AI drafts your next message and Explain with AI reads the conversation. Ask here about the connection.' }
+    : emptyHeading(url, hasResponse, responseStatus)
   const inputRef = useRef<HTMLInputElement>(null)
 
   return (

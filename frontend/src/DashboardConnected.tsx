@@ -451,6 +451,12 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
           setActiveHistoryId(null)
           setActiveTab('Body')
         }}
+        onNewWebSocket={() => {
+          requestEditor.reset(null, null, 'websocket')
+          setActiveNav('Collections')
+          setActiveHistoryId(null)
+          setActiveTab('Message')
+        }}
         onOpenRequest={(req) => {
           requestEditor.openRequest(req)
           setActiveNav('Collections')
@@ -552,7 +558,8 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
         onOpenCollectionSettings={(id, tab) => setCollectionSettings({ id, tab })}
         folders={workspace.folders}
         onOpenFolderSettings={setFolderSettingsId}
-        tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, method: t.draft.editor.body_type === 'graphql' ? 'GQL' : t.draft.method, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
+        tabs={requestEditor.tabs.map(t => ({ tabId: t.tabId, name: t.draft.name, method: t.draft.kind === 'websocket' ? 'WS' : t.draft.editor.body_type === 'graphql' ? 'GQL' : t.draft.method, dirty: fingerprint(t.draft) !== t.savedFingerprint }))}
+        activeRequest={requestEditor.active}
         activeEditorTabId={requestEditor.activeTabId}
         onSelectTab={requestEditor.setActiveTabId}
         onCloseTab={async tabId => {
@@ -603,7 +610,7 @@ export default function DashboardConnected({ onSwitchWorkspace = () => window.lo
       {activeNav === 'Collections' && !activeHistoryId && (
         <RequestAgentPanel
           open={aiOpen}
-          method={requestEditor.draft.method}
+          method={requestEditor.draft.kind === 'websocket' ? 'WS' : requestEditor.draft.method}
           url={requestEditor.draft.url}
           hasResponse={!!requestEditor.sent}
           responseStatus={requestEditor.sent?.status_code ?? undefined}

@@ -21,6 +21,7 @@ type WorkspaceSidebarProps = {
   onActiveNavChange: (value: string) => void
   onNewRequest: () => void
   onNewGraphQL?: () => void
+  onNewWebSocket?: () => void
   onOpenRequest: (request: RequestItem) => void
   onOpenAI: () => void
   onRefresh?: () => void
@@ -69,6 +70,7 @@ export function WorkspaceSidebar({
   onActiveNavChange,
   onNewRequest,
   onNewGraphQL,
+  onNewWebSocket,
   onOpenRequest,
   onOpenAI,
   onRefresh,
@@ -487,7 +489,7 @@ export function WorkspaceSidebar({
         aria-label={`${openExamples.has(item.id) ? 'Hide' : 'Show'} ${exampleCount} saved example${exampleCount === 1 ? '' : 's'} of ${item.name}`}
         onClick={() => toggleExamples(item.id)}><ChevronDown size={12} /></button>}
       <button type="button" className={`explorer-request ${activeRequestId === item.id ? 'active' : ''}`} onClick={() => onOpenRequest(item)} title={item.name} style={{ paddingLeft: `${26 + shift}px`, paddingRight: '24px' }}>
-        {item.body_type === 'graphql' ? <b className="method-gql" title="GraphQL">GQL</b> : <b className={`method-${item.method.toLowerCase()}`}>{item.method}</b>}
+        {item.kind === 'websocket' ? <b className="method-ws" title="WebSocket">WS</b> : item.body_type === 'graphql' ? <b className="method-gql" title="GraphQL">GQL</b> : <b className={`method-${item.method.toLowerCase()}`}>{item.method}</b>}
         <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', flex: 1, textAlign: 'left' }}>{item.name}</span>
       </button>
       <div
@@ -607,6 +609,7 @@ export function WorkspaceSidebar({
       {newMenu && <div className="new-request-menu" role="menu" style={{ ...menuStyle, left: 0, right: 0, top: "calc(100% + 4px)" }} onMouseLeave={() => setNewMenu(false)}>
         <div className="ctx-menu-item" role="menuitem" tabIndex={0} onClick={() => { setNewMenu(false); onNewRequest() }}><b className="method-get">HTTP</b> HTTP request</div>
         <div className="ctx-menu-item" role="menuitem" tabIndex={0} onClick={() => { setNewMenu(false); onNewGraphQL?.() }}><b className="method-gql">GQL</b> GraphQL request</div>
+        {onNewWebSocket && <div className="ctx-menu-item" role="menuitem" tabIndex={0} onClick={() => { setNewMenu(false); onNewWebSocket() }}><b className="method-ws">WS</b> WebSocket request</div>}
       </div>}
     </div>
     <nav>{nav.map(({ label, icon: Icon }) => <button key={label} className={`nav-item ${activeNav === label ? 'active' : ''}`} onClick={() => { onActiveNavChange(label) }}><Icon size={16}/>{label}</button>)}</nav>

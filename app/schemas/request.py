@@ -131,6 +131,25 @@ class RequestAuthorizationBase(BaseModel):
         return value
 
 
+class WsMessage(BaseModel):
+    """A saved WebSocket message, sent again with one click."""
+    model_config = ConfigDict(extra="ignore")
+
+    name: str = Field(default="Message", max_length=80)
+    body: str = Field(default="", max_length=100_000)
+    format: Literal["json", "text", "binary"] = "text"
+
+
+class WsConfig(BaseModel):
+    """A WebSocket request's saved messages and connection settings."""
+    model_config = ConfigDict(extra="ignore")
+
+    messages: list[WsMessage] = Field(default_factory=list, max_length=50)
+    protocols: list[str] = Field(default_factory=list, max_length=10)
+    reconnect: bool = False
+    format: Literal["json", "text", "binary"] = "json"  # the composer's format
+
+
 class RequestBase(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -152,6 +171,8 @@ class RequestBase(BaseModel):
     headers: list[RequestHeaderBase] = Field(default_factory=list)
     query_parameters: list[RequestQueryParameterBase] = Field(default_factory=list)
     authorization: RequestAuthorizationBase = Field(default_factory=RequestAuthorizationBase)
+    kind: Literal["http", "websocket"] = "http"
+    ws_config: WsConfig | None = None
 
     @field_validator("name", "description", "body", mode="before")
     @classmethod
@@ -165,8 +186,8 @@ class RequestBase(BaseModel):
         if "{{" in value:
             return value
         parsed = urlparse(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("URL must be a valid http or https URL.")
+        if parsed.scheme not in {"http", "https", "ws", "wss"} or not parsed.netloc:
+            raise ValueError("URL must be a valid http, https, ws or wss URL.")
         return value
 
     @model_validator(mode="after")
@@ -200,6 +221,8 @@ class RequestUpdate(BaseModel):
     headers: list[RequestHeaderBase] | None = None
     query_parameters: list[RequestQueryParameterBase] | None = None
     authorization: RequestAuthorizationBase | None = None
+    kind: Literal["http", "websocket"] | None = None
+    ws_config: WsConfig | None = None
 
     @field_validator("name", "description", "body", mode="before")
     @classmethod
@@ -220,8 +243,8 @@ class RequestUpdate(BaseModel):
         if value is None or "{{" in value:
             return value
         parsed = urlparse(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.netloc:
-            raise ValueError("URL must be a valid http or https URL.")
+        if parsed.scheme not in {"http", "https", "ws", "wss"} or not parsed.netloc:
+            raise ValueError("URL must be a valid http, https, ws or wss URL.")
         return value
 
 
@@ -315,6 +338,8 @@ class RequestResponse(BaseModel):
     is_favorite: bool
     pre_request_script: str | None = None
     test_script: str | None = None
+    kind: str = "http"
+    ws_config: dict | None = None
     created_at: datetime
     updated_at: datetime
     headers: list[RequestHeaderResponse] = Field(default_factory=list)

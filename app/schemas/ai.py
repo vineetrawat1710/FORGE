@@ -91,6 +91,22 @@ class AIGraphQLQueryRequest(BaseModel):
     errors: list[str] | None = Field(default=None, max_length=20)
 
 
+class AIWebSocketMessage(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    dir: str = Field(max_length=16)
+    data: str = Field(default="", max_length=20_000)
+
+
+class AIWebSocketRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["explain", "write"]
+    url: str = Field(min_length=1, max_length=2048)
+    messages: list[AIWebSocketMessage] = Field(default_factory=list, max_length=200)
+    prompt: str | None = Field(default=None, max_length=2000)
+
+
 class AIExplainResponseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

@@ -42,7 +42,7 @@ export const tint = (color: string, percent: number) => `color-mix(in srgb, ${co
 
 export function getMethodColor(method: string): string {
   const colors: Record<string, string> = {
-    GET: '#22c55e', POST: '#f59e0b', PUT: '#3b82f6', PATCH: '#8b5cf6', DELETE: '#ef4444', HEAD: '#6b7280', OPTIONS: '#6b7280',
+    GET: '#22c55e', POST: '#f59e0b', PUT: '#3b82f6', PATCH: '#8b5cf6', DELETE: '#ef4444', HEAD: '#6b7280', OPTIONS: '#6b7280', WS: '#0f9aab',
   }
   return colors[method?.toUpperCase()] || '#6b7280'
 }
@@ -96,7 +96,7 @@ function CodeBlock({ code }: { code: string }) {
   )
 }
 
-function PointRow({ point, size, onAsk }: { point: AgentPoint; size: 'compact' | 'wide'; onAsk?: (text: string) => void }) {
+export function PointRow({ point, size, onAsk }: { point: AgentPoint; size: 'compact' | 'wide'; onAsk?: (text: string) => void }) {
   const style = POINT_STYLE[point.kind] || POINT_STYLE.insight
   const Icon = style.icon
   const askable = point.kind === 'next_step' && onAsk

@@ -13,6 +13,8 @@ import { helperReady } from '../../localHelper'
 import { INTROSPECTION_QUERY } from '../../graphql/introspection'
 import { draftFromRequest, executionPayloadFromDraft } from '../../utils/requestSerialization'
 import { flatFolders, inheritedAuthSource } from '../../utils/folders'
+import { WebSocketRequest } from '../../websocket/WebSocketRequest'
+import { prune as pruneSockets } from '../../websocket/sessions'
 
 type RequestWorkspaceProps = {
   onOpenCollectionSettings?: (collectionId: string, tab: 'variables' | 'auth') => void
@@ -21,6 +23,8 @@ type RequestWorkspaceProps = {
   onSelectTab: (tabId: string) => void
   onCloseTab: (tabId: string) => void
   draft: RequestDraft
+  /** the saved request open in this tab, if any */
+  activeRequest?: RequestItem | null
   /** "Created by … · edited by …" in team workspaces */
   byline?: string | null
   requests: RequestItem[]
@@ -68,6 +72,7 @@ export function RequestWorkspace({
   onSelectTab,
   onCloseTab,
   draft,
+  activeRequest = null,
   byline,
   requests,
   collections,
@@ -111,6 +116,10 @@ export function RequestWorkspace({
   useEffect(() => {
     tabStrip.current?.querySelector<HTMLElement>(`[data-tab-id="${activeEditorTabId}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [activeEditorTabId, editorTabs.length])
+  // a closed tab's WebSocket connection is closed with it
+  const tabIds = editorTabs.map(t => t.tabId).join(',')
+  useEffect(() => { pruneSockets(tabIds ? tabIds.split(',') : []) }, [tabIds])
+  const isWs = draft.kind === 'websocket'
   const [codeOpen, setCodeOpen] = useState(false)
   const [curlOpen, setCurlOpen] = useState(false)
   const [curlText, setCurlText] = useState('')
@@ -201,8 +210,13 @@ export function RequestWorkspace({
           <span>/</span> 
           <span className="crumb-name-wrap">{editingName ? <input ref={nameInputRef} value={draft.name} onChange={event => setName(event.target.value)} onBlur={() => { setEditingName(false); if (dirty && !working) onSave(); }} onKeyDown={event => { if (event.key === 'Enter') { setEditingName(false); if (dirty && !working) onSave(); } else if (event.key === 'Escape') setEditingName(false); }} aria-label="Request name" /> : <strong className="crumb-name" role="button" tabIndex={0} onClick={() => setEditingName(true)} onKeyDown={event => { if (event.key === 'Enter') setEditingName(true) }} title="Click to edit request name">{draft.name || 'Untitled request'}</strong>}</span>
         </div>
-        <div className="toolbar-actions"><button className="quiet-button" onClick={() => { setCurlError(''); setCurlOpen(true) }} title="Paste a cURL command to fill this request">Import cURL</button><button className="quiet-button" onClick={() => setCodeOpen(true)} title="Copy this request as code"><Code2 size={14}/> Code</button><button className="quiet-button" onClick={onAskAI} disabled={!onAskAI || aiBusy || working} title="Send this request with the AI agent and get the result explained in points"><Sparkles size={14}/> {aiBusy ? 'AI working…' : 'Ask AI'}</button><button className="primary-button" onClick={onSend} disabled={working}><Send size={14}/> {working ? 'Sending…' : 'Send'}</button></div>
+        {!isWs && <div className="toolbar-actions"><button className="quiet-button" onClick={() => { setCurlError(''); setCurlOpen(true) }} title="Paste a cURL command to fill this request">Import cURL</button><button className="quiet-button" onClick={() => setCodeOpen(true)} title="Copy this request as code"><Code2 size={14}/> Code</button><button className="quiet-button" onClick={onAskAI} disabled={!onAskAI || aiBusy || working} title="Send this request with the AI agent and get the result explained in points"><Sparkles size={14}/> {aiBusy ? 'AI working…' : 'Ask AI'}</button><button className="primary-button" onClick={onSend} disabled={working}><Send size={14}/> {working ? 'Sending…' : 'Send'}</button></div>}
       </div>
+      {isWs && activeEditorTabId ? <WebSocketRequest tabId={activeEditorTabId} draft={draft} active={activeRequest} onDraftChange={onDraftChange} onSave={onSave}
+        working={working} dirty={dirty} byline={byline} error={error} activeTab={activeTab} onActiveTabChange={onActiveTabChange}
+        collection={collections.find(c => c.id === draft.collection_id) || null} inheritSource={authSource}
+        onEditCollection={authSource?.kind === 'folder' && onOpenFolderSettings ? () => onOpenFolderSettings(authSource.id)
+          : draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} /> : <>
       <div className="request-line">
         <select value={draft.method} onChange={event => setMethod(event.target.value)} aria-label="HTTP method" className={`method-select method-${draft.method.toLowerCase()}`}><option>GET</option><option>POST</option><option>PUT</option><option>PATCH</option><option>DELETE</option></select>
         <UrlSyntaxLayer value={draft.url}/>
@@ -226,8 +240,9 @@ export function RequestWorkspace({
             : draft.collection_id && onOpenCollectionSettings ? () => onOpenCollectionSettings(draft.collection_id as string, 'auth') : undefined} />
       </div>
         <ResponsePanel sent={sent} loading={loading} onClear={onClearResponse} onClearConsole={onClearConsole} onSaveExample={onSaveExample} onRetry={onSend} onWriteTests={onWriteTests} onAddTests={onAddTests} draft={draft} onDiagnose={onDiagnose} onApplyFixes={onApplyFixes} />
+      </>}
       </section>
-      {activeNav === 'Collections' && <div className="workspace-data-list">{requests.map(item => <button key={item.id} onClick={() => onOpenRequest(item)}><b className={`method-${item.method.toLowerCase()}`}>{item.method}</b> {item.name}<small>{item.url}</small></button>)}</div>}
+      {activeNav === 'Collections' && <div className="workspace-data-list">{requests.map(item => <button key={item.id} onClick={() => onOpenRequest(item)}><b className={item.kind === 'websocket' ? 'method-ws' : `method-${item.method.toLowerCase()}`}>{item.kind === 'websocket' ? 'WS' : item.method}</b> {item.name}<small>{item.url}</small></button>)}</div>}
     </>
     )}
     {activeNav === 'Environments' && (
