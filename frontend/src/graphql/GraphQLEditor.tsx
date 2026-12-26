@@ -22,6 +22,16 @@ function readBody(body: string | null): Body {
   return { query: body || '', variables: '', operationName: '' }
 }
 
+/** The AI's variables, with the value of every variable the user had already set kept as it was. */
+function keepValues(mine: string, theirs: string): string {
+  try {
+    const next = JSON.parse(theirs || '{}'), old = mine.trim() ? JSON.parse(mine) : {}
+    if (!next || typeof next !== 'object' || Array.isArray(next) || !old || typeof old !== 'object') return theirs
+    for (const k of Object.keys(next)) if (k in old && old[k] !== '' && old[k] !== null) next[k] = old[k]
+    return Object.keys(next).length ? JSON.stringify(next, null, 2) : ''
+  } catch { return theirs }
+}
+
 const writeBody = (b: Body) => JSON.stringify(b.operationName ? b : { query: b.query, variables: b.variables })
 const looksLikeUrl = (url: string) => /^(https?:\/\/[^\s/]+|\{\{[^}]+\}\})/i.test(url.trim())
 const ago = (at: number) => { const s = Math.round((Date.now() - at) / 1000); return s < 60 ? 'just now' : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago` }
@@ -112,8 +122,11 @@ export default function GraphQLEditor({ body, onChange, url, fetchSchema }: { bo
         errors = out.query ? check(out.query) : []
       }
       if (!out.query) { setAi(a => ({ ...a, busy: false, note: out.explanation || 'No query came back.' })); return }
-      const ops = operationsOf(out.query)
-      onChange(writeBody({ query: out.query, variables: out.variables || '', operationName: ops.length > 1 ? ops[0].name : '' }))
+      // formatted like the rest of the editor, and the values you already set win over the AI's examples
+      let query = out.query
+      try { query = print(parse(out.query)) } catch { /* keep it as written; the problems list says why */ }
+      const ops = operationsOf(query)
+      onChange(writeBody({ query, variables: keepValues(before.variables, out.variables || ''), operationName: ops.length > 1 ? ops[0].name : '' }))
       setKindPick(null)
       setAi(a => ({ ...a, busy: false, open: false, undo: before,
         note: errors.length ? `${out.explanation} It still has ${errors.length} problem${errors.length === 1 ? '' : 's'}, shown under the query.` : out.explanation || 'Done.' }))
